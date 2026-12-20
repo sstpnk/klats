@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(Klats VERSION 0.1.2 LANGUAGES CXX RC)
+project(Klats VERSION 0.1.3 LANGUAGES CXX RC)
 set(KLATS_DISPLAY_VERSION "${PROJECT_VERSION}s")
 
 set(CMAKE_CXX_STANDARD 20)
@@ -65,12 +65,13 @@ add_executable(Klats WIN32
     src/app/synthetic_keys.cpp
     src/app/tray_icon.cpp
     src/app/update_checker.cpp
+    src/app/word_selection.cpp
     res/klats.rc
     res/klats.manifest
 )
 target_include_directories(Klats PRIVATE src "${CMAKE_CURRENT_BINARY_DIR}/generated")
-target_link_libraries(Klats PRIVATE klats_layouts comctl32 gdi32 gdiplus imm32 ole32 shell32 winhttp winmm wtsapi32)
-target_link_options(Klats PRIVATE /DELAYLOAD:winhttp.dll /DELAYLOAD:gdiplus.dll /DELAY:UNLOAD)
+target_link_libraries(Klats PRIVATE klats_layouts comctl32 gdi32 gdiplus imm32 ole32 oleaut32 shell32 winhttp winmm wtsapi32)
+target_link_options(Klats PRIVATE /DELAYLOAD:OLEAUT32.dll /DELAYLOAD:winhttp.dll /DELAYLOAD:gdiplus.dll /DELAY:UNLOAD)
 # Statically imported DLLs that are not KnownDLLs load from System32 only, never from Downloads.
 target_link_options(Klats PRIVATE /DEPENDENTLOADFLAG:0x800)
 set_source_files_properties(res/klats.rc PROPERTIES OBJECT_DEPENDS

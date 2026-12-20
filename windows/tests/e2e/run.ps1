@@ -3,17 +3,19 @@
 param(
  [string]$BuildDir = (Join-Path $PSScriptRoot '..\..\build\release'),
  [string]$BaselineExe,
- [switch]$Benchmark
+ [switch]$Benchmark,
+ [switch]$Browser
 )
 $ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = New-Object Text.UTF8Encoding($false)
 $BuildDir = (Resolve-Path -LiteralPath $BuildDir).Path
 $smoke = Join-Path $BuildDir 'klats_smoke.exe'
 function Stop-Klats {
  & $smoke --close-app
  if($LASTEXITCODE -ne 0) { throw 'Klats did not close gracefully' }
 }
-$oldProcess = Get-Process Klats -ErrorAction SilentlyContinue | Select-Object -First 1
-$oldPath = if ($oldProcess) { $oldProcess.Path } else { $null }
+$oldPath = & $smoke --running-path
+if($LASTEXITCODE -ne 0) { throw 'Could not identify the running Klats' }
 $runPath = 'Software\Microsoft\Windows\CurrentVersion\Run'
 $runKey = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($runPath)
 $hadAutostart = $runKey -and ($runKey.GetValueNames() -contains 'Klats')
@@ -42,11 +44,21 @@ try {
   if($app.HasExited) { throw "The $variant EXE did not stay running" }
   Write-Output "started $variant PID=$($app.Id)"
   $mode = if($Benchmark) { if($variant -eq 'baseline') {'--benchmark-baseline'} else {'--benchmark'} } else { if($variant -eq 'baseline') {'--baseline'} else {'--current'} }
-  & $smoke $mode *> (Join-Path $BuildDir "$variant-$($mode.TrimStart('-')).log")
+  if($Browser) {
+   & node (Join-Path $PSScriptRoot 'browser.mjs') $BuildDir *> (Join-Path $BuildDir "$variant-browser.log")
+  } else {
+   & $smoke $mode *> (Join-Path $BuildDir "$variant-$($mode.TrimStart('-')).log")
+  }
   $result = $LASTEXITCODE
+  if($Browser) {
+   Start-Sleep -Milliseconds 1500
+   $app.Refresh()
+   Write-Output "MEM browser idle ws=$($app.WorkingSet64) private=$($app.PrivateMemorySize64)"
+  }
   if($result -ne 0) { $testFailed = $true }
   Write-Output "$variant smoke exit=$result"
-  Get-Content (Join-Path $BuildDir "$variant-$($mode.TrimStart('-')).log") | Where-Object { $_ -match '^MEM|FAIL|failed' }
+  $log = if($Browser) { Join-Path $BuildDir "$variant-browser.log" } else { Join-Path $BuildDir "$variant-$($mode.TrimStart('-')).log" }
+  Get-Content $log | Where-Object { $_ -match '^MEM|FAIL|ERROR|failed' }
   Stop-Klats
  }
 } finally {

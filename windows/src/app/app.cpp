@@ -297,8 +297,8 @@ void App::showMenu(POINT anchor, bool extended) {
             if (hotkey) text += L"\t" + displayString(*hotkey);
             AppendMenuW(menu, MF_STRING, id, text.c_str());
         };
-        item(kMenuLayout, tr(L"Сменить раскладку выделенного"), settings.layoutHotkey);
-        item(kMenuCase, tr(L"Сменить регистр выделенного"), settings.caseHotkey);
+        item(kMenuLayout, tr(L"Сменить раскладку выделенного текста"), settings.layoutHotkey);
+        item(kMenuCase, tr(L"Сменить регистр выделенного текста"), settings.caseHotkey);
         item(kMenuLastWord, tr(L"Сменить раскладку последнего слова"), settings.lastWordHotkey);
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     }

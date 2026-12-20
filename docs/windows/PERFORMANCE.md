@@ -1,6 +1,16 @@
 # Windows memory and Rust assessment
 
-Reviewed: 2026-12-20. Applies only to the Windows fork and release 0.1.2s.
+Reviewed: 2026-12-20. Applies only to the Windows fork. The comparison table below records release 0.1.2s; the following section describes 0.1.3s.
+
+## 0.1.3s: caret-based word selection
+
+The old Shift+Home approach briefly selected a whole line and failed to narrow it reliably in Chromium-based editors. It has been removed. Edit/RichEdit controls and Scintilla expose exact native positions; other editors use UI Automation caret ranges. Preparation reads the context without selecting it. Only the last word plus its trailing whitespace is selected, and its copied text is verified before replacement. No typing history is recorded.
+
+UI Automation is initialized only for editors that need it. Its client/range objects are released after the operation. Native editor conversions retain the lightweight path; browser accessibility can load additional Windows components, so the 0.1.2s table must not be interpreted as a RAM guarantee for this new path. Browser-provider calls have short connection/transaction timeouts, and unsupported or changed ranges cancel safely.
+
+The 0.1.3s EXE is **399,360 bytes**. After the 20-case Chromium regression and 1.5 seconds of idle time, its process used **21.70 MiB working set** and **4.25 MiB private committed memory**. This is one observation with update checks disabled, including both ASCII and Cyrillic conversions through UI Automation; it is not the same workload as the historical native-control comparison below. Chrome's own memory is excluded.
+
+The regression checks the maximum selection size during conversion, including long soft-wrapped text and a caret in the middle of a sentence. Chromium textarea and contenteditable cases run in a separate local profile, without the user's browser data. An optional Notepad++ check uses its own process, settings directory and disposable file.
 
 ## Decision
 
@@ -21,7 +31,7 @@ The desktop fixture used RichEdit and real hotkeys for ten EN/RU selections, one
 | After Unicode and ten more conversions | 17.07 | 16.07 | 4.14 | 3.77 |
 | After five seconds idle | 17.03 | 16.03 | 4.06 | 3.69 |
 
-After the EN/RU batch, private committed memory decreased by about 25% and working set by about 12%. The final release EXE is **392,704 bytes**, versus **407,552 bytes** for the baseline: about **3.6% smaller**, while adding last-word conversion and its settings. Changes to executable naming/instance detection after the memory comparison are included in the final size and final functional regression.
+After the EN/RU batch, private committed memory decreased by about 25% and working set by about 12%. The 0.1.2s release EXE is **392,704 bytes**, versus **407,552 bytes** for the baseline: about **3.6% smaller**, while adding last-word conversion and its settings. Changes to executable naming/instance detection after the memory comparison are included in that release size and its final functional regression.
 
 The pre-existing user process had a much larger footprint after normal use. Its lifetime, clipboard contents and UI state were uncontrolled, so it is not used as the numerical baseline above.
 
@@ -63,7 +73,8 @@ The test runner saves/restores application settings, autostart and the previous 
 
 ```powershell
 .\windows\tests\e2e\run.ps1
+.\windows\tests\e2e\run.ps1 -Browser
 .\windows\tests\e2e\run.ps1 -Benchmark -BaselineExe C:\path\to\original\Klats.exe
 ```
 
-Windows 10 1903 is still the declared minimum. Runtime checks were performed on the Windows 11 host above; compatibility with every editor, terminal or remote application is not claimed. Last-word conversion follows the editor's Home/Shift+arrow navigation and safely declines if the selected suffix cannot be verified.
+Windows 10 1903 is still the declared minimum. Runtime checks were performed on the Windows 11 host above; compatibility with every editor, terminal or remote application is not claimed. Since 0.1.3s, last-word conversion uses editor or accessibility APIs and safely declines if the exact word range cannot be verified; it no longer uses Home/Shift+arrow navigation.

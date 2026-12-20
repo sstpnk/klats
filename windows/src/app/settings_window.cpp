@@ -116,8 +116,8 @@ void SettingsWindow::initialize() {
     }
 
     setText(dialog, IDC_HOTKEYS_HEADER, tr(L"Сочетания клавиш"));
-    setText(dialog, IDC_LAYOUT_LABEL, tr(L"Сменить раскладку"));
-    setText(dialog, IDC_CASE_LABEL, tr(L"Сменить регистр"));
+    setText(dialog, IDC_LAYOUT_LABEL, tr(L"Сменить раскладку выделенного текста"));
+    setText(dialog, IDC_CASE_LABEL, tr(L"Сменить регистр выделенного текста"));
     setText(dialog, IDC_LAST_WORD_LABEL, tr(L"Сменить раскладку последнего слова"));
     setText(dialog, IDC_HOTKEYS_NOTE,
             tr(L"Нажмите на поле и введите новое сочетание. Сочетание из одних модификаторов срабатывает, когда вы "
@@ -138,8 +138,8 @@ void SettingsWindow::initialize() {
     setText(dialog, IDC_FOOTER_REPO, std::wstring(L"<a>Клац ") + KLATS_VERSION_WSTRING + L" · MIT · github.com/sstpnk/klats</a>");
 
     Settings settings = settings_.snapshot();
-    layout_.attach(GetDlgItem(dialog, IDC_LAYOUT_HOTKEY), tr(L"Сменить раскладку"), settings.layoutHotkey);
-    case_.attach(GetDlgItem(dialog, IDC_CASE_HOTKEY), tr(L"Сменить регистр"), settings.caseHotkey);
+    layout_.attach(GetDlgItem(dialog, IDC_LAYOUT_HOTKEY), tr(L"Сменить раскладку выделенного текста"), settings.layoutHotkey);
+    case_.attach(GetDlgItem(dialog, IDC_CASE_HOTKEY), tr(L"Сменить регистр выделенного текста"), settings.caseHotkey);
     lastWord_.attach(GetDlgItem(dialog, IDC_LAST_WORD_HOTKEY), tr(L"Сменить раскладку последнего слова"), settings.lastWordHotkey);
     CheckDlgButton(dialog, IDC_SWITCH_LAYOUT, settings.switchLayoutAfterConversion ? BST_CHECKED : BST_UNCHECKED);
     CheckRadioButton(dialog, IDC_CASE_INVERT, IDC_CASE_LOWER, settings.caseMode == CaseMode::Lowercase ? IDC_CASE_LOWER : IDC_CASE_INVERT);

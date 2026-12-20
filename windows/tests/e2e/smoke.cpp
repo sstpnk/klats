@@ -2,6 +2,8 @@
 // fixtures. Takes keyboard focus. Pass --baseline for the original Win+Alt shortcuts and
 // memory measurements, without checking new features. No user documents are opened.
 #include "app/clipboard.h"
+#include "app/common.h"
+#include "core/last_word.h"
 #include <windows.h>
 #include <psapi.h>
 #include <richedit.h>
@@ -19,6 +21,20 @@ int failures = 0;
 bool baseline = false;
 bool benchmark = false;
 UINT markerFormat;
+bool watchSelection = false;
+DWORD largestSelection = 0;
+HWND browserFixture = nullptr;
+
+BOOL CALLBACK findBrowserFixture(HWND window, LPARAM) {
+    wchar_t title[256]{};
+    GetWindowTextW(window, title, 256);
+    if (IsWindowVisible(window) && std::wstring_view(title).starts_with(L"Klats browser regression")) {
+        browserFixture = window;
+        return FALSE;
+    }
+    return TRUE;
+}
+
 
 struct Scenario {
     const wchar_t* input;
@@ -27,7 +43,19 @@ struct Scenario {
     WORD key;
     bool shift;
     HKL layout;
+    size_t caret = std::wstring::npos;
 };
+
+LRESULT CALLBACK editProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
+    auto original = reinterpret_cast<WNDPROC>(GetPropW(window, L"KlatsOriginalProc"));
+    LRESULT result = CallWindowProcW(original, window, message, wParam, lParam);
+    if (watchSelection && message != EM_GETSEL && message != WM_DESTROY && message != WM_NCDESTROY) {
+        DWORD start = 0, end = 0;
+        SendMessageW(window, EM_GETSEL, reinterpret_cast<WPARAM>(&start), reinterpret_cast<LPARAM>(&end));
+        if (end >= start && end - start > largestSelection) largestSelection = end - start;
+    }
+    return result;
+}
 
 void report(bool ok, const char* message) {
     std::printf("%s %s\n", ok ? "ok" : "FAIL", message);
@@ -110,29 +138,51 @@ void memory(const char* stage) {
 }
 
 void run(const Scenario& s, const char* label) {
+    if (!GetPropW(edit, L"KlatsOriginalProc")) {
+        auto original = reinterpret_cast<WNDPROC>(SetWindowLongPtrW(edit, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(editProc)));
+        SetPropW(edit, L"KlatsOriginalProc", reinterpret_cast<HANDLE>(original));
+    }
     SetWindowTextW(edit, s.input);
     ActivateKeyboardLayout(s.layout, 0);
-    DWORD foregroundThread = GetWindowThreadProcessId(GetForegroundWindow(), nullptr);
-    DWORD ownThread = GetCurrentThreadId();
-    if (foregroundThread != ownThread) AttachThreadInput(ownThread, foregroundThread, TRUE);
-    ShowWindow(top, SW_RESTORE);
-    SetForegroundWindow(top);
-    BringWindowToTop(top);
-    SetFocus(edit);
-    if (foregroundThread != ownThread) AttachThreadInput(ownThread, foregroundThread, FALSE);
-    SendMessageW(edit, EM_SETSEL, s.selected ? 0 : wcslen(s.input), -1);
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        DWORD foregroundThread = GetWindowThreadProcessId(GetForegroundWindow(), nullptr);
+        DWORD ownThread = GetCurrentThreadId();
+        if (foregroundThread != ownThread) AttachThreadInput(ownThread, foregroundThread, TRUE);
+        ShowWindow(top, SW_RESTORE);
+        SetForegroundWindow(top);
+        BringWindowToTop(top);
+        SetFocus(edit);
+        if (foregroundThread != ownThread) AttachThreadInput(ownThread, foregroundThread, FALSE);
+        pump(100);
+        if (GetForegroundWindow() == top && GetFocus() == edit) break;
+    }
+    size_t caret = s.caret == std::wstring::npos ? wcslen(s.input) : s.caret;
+    SendMessageW(edit, EM_SETSEL, s.selected ? 0 : caret, s.selected ? -1 : static_cast<LPARAM>(caret));
     pump(150);
     bool focused = GetForegroundWindow() == top && GetFocus() == edit;
     report(focused, "fixture has keyboard focus");
     if (!focused) return;
+    watchSelection = !baseline && !s.selected && s.key == VK_PAUSE && !s.shift;
+    largestSelection = 0;
     tap(s.key, s.shift);
-    pump(1000);
+    for (int i = 0; i < 30; ++i) {
+        pump(100);
+        if (text() == s.expected && i >= 4) break;
+    }
+    pump(400);
+    if (watchSelection) {
+        auto prefix = std::wstring_view(s.input).substr(0, caret);
+        size_t start = klats::lastWordStart(prefix);
+        size_t limit = start == std::wstring::npos ? 0 : prefix.size() - start;
+        report(largestSelection <= limit, "Pause never selects the preceding sentence or line");
+    }
+    watchSelection = false;
     report(text() == s.expected, label);
     if (text() != s.expected) {
         DWORD start = 0, end = 0;
         SendMessageW(edit, EM_GETSEL, reinterpret_cast<WPARAM>(&start), reinterpret_cast<LPARAM>(&end));
         std::printf("  selection %lu:%lu; UTF16:", start, end);
-        for (auto c : text()) std::printf(" %04X", static_cast<unsigned>(c));
+        for (auto c : text().substr(0, 100)) std::printf(" %04X", static_cast<unsigned>(c));
         std::printf("\n");
     }
     bool intact = false;
@@ -232,6 +282,98 @@ void snapshotLimit() {
     report(GetClipboardSequenceNumber() == sequence, "oversized clipboard rejection leaves source unchanged");
 }
 
+struct NotepadFixture { DWORD process; HWND window = nullptr, editor = nullptr; };
+BOOL CALLBACK findNotepadWindow(HWND window, LPARAM parameter) {
+    auto& fixture = *reinterpret_cast<NotepadFixture*>(parameter);
+    DWORD process = 0;
+    GetWindowThreadProcessId(window, &process);
+    if (process == fixture.process && IsWindowVisible(window) && !GetWindow(window, GW_OWNER)) {
+        fixture.window = window;
+        return FALSE;
+    }
+    return TRUE;
+}
+BOOL CALLBACK findScintilla(HWND window, LPARAM parameter) {
+    wchar_t name[64]{};
+    GetClassNameW(window, name, 64);
+    if (IsWindowVisible(window) && std::wstring_view(name) == L"Scintilla") {
+        reinterpret_cast<NotepadFixture*>(parameter)->editor = window;
+        return FALSE;
+    }
+    return TRUE;
+}
+
+void notepadPlusPlus(HKL english) {
+    const wchar_t* program = L"C:\\Program Files\\Notepad++\\notepad++.exe";
+    if (GetFileAttributesW(program) == INVALID_FILE_ATTRIBUTES) {
+        std::printf("SKIP Notepad++ is not installed\n");
+        return;
+    }
+    wchar_t own[32768];
+    GetModuleFileNameW(nullptr, own, static_cast<DWORD>(std::size(own)));
+    std::wstring folder = own;
+    folder.resize(folder.find_last_of(L'\\') + 1);
+    std::wstring file = folder + L"Klats-scintilla-fixture.txt", profile = folder + L"Klats-npp-profile";
+    CreateDirectoryW(profile.c_str(), nullptr);
+    std::wstring prefix;
+    for (int i = 0; i < 80; ++i) prefix += L"предыдущее слово ";
+    std::string input = klats::app::utf8(prefix + L",kjr   "), expected = klats::app::utf8(prefix + L"блок   ");
+    HANDLE fixtureFile = CreateFileW(file.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (fixtureFile == INVALID_HANDLE_VALUE) { report(false, "Notepad++ fixture file created"); return; }
+    std::string utf8File = "\xEF\xBB\xBF" + input;
+    DWORD written = 0;
+    WriteFile(fixtureFile, utf8File.data(), static_cast<DWORD>(utf8File.size()), &written, nullptr);
+    CloseHandle(fixtureFile);
+    STARTUPINFOW startup{sizeof startup};
+    PROCESS_INFORMATION process{};
+    std::wstring command = L"\"" + std::wstring(program) + L"\" -multiInst -nosession -noPlugin -settingsDir=\"" + profile + L"\" \"" + file + L"\"";
+    if (!CreateProcessW(nullptr, command.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup, &process)) {
+        report(false, "isolated Notepad++ started");
+        DeleteFileW(file.c_str());
+        return;
+    }
+    WaitForInputIdle(process.hProcess, 5000);
+    NotepadFixture fixture{process.dwProcessId};
+    for (int i = 0; i < 50 && !fixture.window; ++i) {
+        EnumWindows(findNotepadWindow, reinterpret_cast<LPARAM>(&fixture));
+        pump(50);
+    }
+    if (fixture.window) EnumChildWindows(fixture.window, findScintilla, reinterpret_cast<LPARAM>(&fixture));
+    report(fixture.editor != nullptr, "isolated Notepad++ exposes Scintilla");
+    if (fixture.editor) {
+        DWORD foregroundThread = GetWindowThreadProcessId(GetForegroundWindow(), nullptr), ownThread = GetCurrentThreadId();
+        if (foregroundThread != ownThread) AttachThreadInput(ownThread, foregroundThread, TRUE);
+        SetForegroundWindow(fixture.window);
+        if (foregroundThread != ownThread) AttachThreadInput(ownThread, foregroundThread, FALSE);
+        SendMessageW(fixture.editor, 2400 /* SCI_GRABFOCUS */, 0, 0);
+        PostMessageW(fixture.window, WM_INPUTLANGCHANGEREQUEST, 0, reinterpret_cast<LPARAM>(english));
+        SendMessageW(fixture.editor, 2025 /* SCI_GOTOPOS */, input.size(), 0);
+        pump(250);
+        for (const auto& wanted : {expected, input}) {
+            if (GetForegroundWindow() != fixture.window) { report(false, "Notepad++ fixture has focus"); break; }
+            tap(VK_PAUSE);
+            size_t maximum = 0;
+            for (int i = 0; i < 150; ++i) {
+                pump(10);
+                auto caret = SendMessageW(fixture.editor, 2008, 0, 0), anchor = SendMessageW(fixture.editor, 2009, 0, 0);
+                size_t selected = static_cast<size_t>(caret >= anchor ? caret - anchor : anchor - caret);
+                if (selected > maximum) maximum = selected;
+            }
+            LRESULT length = SendMessageW(fixture.editor, 2183 /* SCI_GETTEXTLENGTH */, 0, 0);
+            std::string actual;
+            for (LRESULT i = 0; i < length && i < 8192; ++i) actual += static_cast<char>(SendMessageW(fixture.editor, 2007, i, 0));
+            report(actual == wanted, "Notepad++ last word round-trip after a long sentence");
+            report(maximum <= 11, "Notepad++ never selects the preceding line");
+        }
+    }
+    // Only the isolated instance created above, with a disposable file and settings directory.
+    TerminateProcess(process.hProcess, 0);
+    WaitForSingleObject(process.hProcess, 3000);
+    CloseHandle(process.hThread);
+    CloseHandle(process.hProcess);
+    DeleteFileW(file.c_str());
+}
+
 void secondPortableInstance() {
     HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, appProcess);
     wchar_t source[32768], own[32768];
@@ -273,7 +415,35 @@ int wmain(int argc, wchar_t** argv) {
     std::wstring_view mode = argc > 1 ? argv[1] : L"";
     baseline = mode == L"--baseline" || mode == L"--benchmark-baseline";
     benchmark = mode == L"--benchmark" || mode == L"--benchmark-baseline";
+    if (mode == L"--browser-pause") {
+        EnumWindows(findBrowserFixture, 0);
+        if (!browserFixture) return 2;
+        MSG queue;
+        PeekMessageW(&queue, nullptr, 0, 0, PM_NOREMOVE);
+        DWORD foregroundThread = GetWindowThreadProcessId(GetForegroundWindow(), nullptr);
+        DWORD own = GetCurrentThreadId();
+        if (foregroundThread != own) AttachThreadInput(own, foregroundThread, TRUE);
+        SetForegroundWindow(browserFixture);
+        BringWindowToTop(browserFixture);
+        if (foregroundThread != own) AttachThreadInput(own, foregroundThread, FALSE);
+        if (GetForegroundWindow() != browserFixture) return 3;
+        tap(VK_PAUSE);
+        return failures ? 1 : 0;
+    }
     HWND tray = FindWindowW(L"KlatsTrayOwner", nullptr);
+    if (mode == L"--running-path") {
+        if (!tray) return 0;
+        DWORD pid = 0;
+        GetWindowThreadProcessId(tray, &pid);
+        HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+        wchar_t path[32768];
+        DWORD size = static_cast<DWORD>(std::size(path));
+        bool read = process && QueryFullProcessImageNameW(process, 0, path, &size);
+        if (process) CloseHandle(process);
+        if (!read) return 2;
+        std::printf("%s\n", klats::app::utf8(std::wstring_view(path, size)).c_str());
+        return 0;
+    }
     if (argc > 1 && std::wstring_view(argv[1]) == L"--close-app") {
         if (!tray) return 0;
         DWORD pid = 0;
@@ -353,6 +523,12 @@ int wmain(int argc, wchar_t** argv) {
             run({L"ghbdtn", L"ghbdtn", false, VK_PAUSE, true, english}, "selection shortcut with no selection is inert");
             run({L"строка\r\nтест ,kjr  ", L"строка\r\nтест блок  ", false, VK_PAUSE, false, english}, "Pause leaves preceding lines unchanged");
             run({L"ghbdtn   ", L"привет   ", false, VK_PAUSE, false, russian}, "Pause also works with RU active");
+            run({L"тест ,kjr   хвост", L"тест блок   хвост", false, VK_PAUSE, false, english, 12}, "Pause respects a caret inside the sentence");
+            std::wstring longInput;
+            for (int i = 0; i < 160; ++i) longInput += L"предыдущее слово ";
+            std::wstring longExpected = longInput + L"блок   ";
+            longInput += L",kjr   ";
+            run({longInput.c_str(), longExpected.c_str(), false, VK_PAUSE, false, english}, "Pause works after a long wrapped sentence");
         }
         DestroyWindow(edit);
         memory("after-EN-RU");
@@ -367,11 +543,13 @@ int wmain(int argc, wchar_t** argv) {
         for (int i = 0; i < 10; ++i) {
             run({L",kjr  ", L"блок  ", false, VK_PAUSE, false, english}, "repeated Pause conversion");
         }
+        pump(1000);
         memory("after-repeated-conversions");
     }
     }
     if (!benchmark && !baseline) {
         secondPortableInstance();
+        notepadPlusPlus(english);
         snapshotLimit();
     }
     clipboard->restore(top, std::nullopt);

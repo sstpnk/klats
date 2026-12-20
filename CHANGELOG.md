@@ -1,5 +1,14 @@
 # История версий
 
+## Windows 0.1.3s — 20 December 2026
+
+- Last-word conversion reads caret context through native editor APIs or UI Automation. It selects only the word and trailing whitespace, without flashing the entire line.
+- Fixed last-word conversion in long, soft-wrapped browser-editor sentences; added isolated Chromium textarea/contenteditable regression.
+- Edit/RichEdit and Notepad++/Scintilla use exact editor positions; no keyboard navigation is needed to find the word.
+- Keyboard-shortcut labels share the same vertical alignment. Selection actions explicitly say selected text.
+- Desktop-test cleanup restores a running versioned portable EXE as well as Klats.exe.
+
+
 ## Windows 0.1.2s — 20 December 2026
 
 - Default shortcuts: Shift+Pause for selection layout, Shift+Scroll Lock for selection case.

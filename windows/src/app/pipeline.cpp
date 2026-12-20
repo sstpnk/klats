@@ -6,10 +6,10 @@
 #include "input_sources.h"
 #include "log.h"
 #include "synthetic_keys.h"
+#include "word_selection.h"
 
 #include "core/case_converter.h"
 #include "core/layout_converter.h"
-#include "core/last_word.h"
 #include "core/unicode.h"
 
 #include <timeapi.h>
@@ -279,17 +279,11 @@ void Pipeline::run(Action action, bool fromMenu, DWORD postedAt) {
     };
 
     const ULONGLONG inputBefore = HookThread::lastTypedAt();
-    struct SelectionGuard {
-        const Foreground& foreground;
-        bool active;
-        ULONGLONG inputBefore;
-        size_t characters = std::wstring::npos;
-        ~SelectionGuard() {
-            if (!active || !focusUnchanged(foreground) || HookThread::lastTypedAt() != inputBefore) return;
-            if (characters != std::wstring::npos && characters <= 4096) synthetic::shrinkSelection(characters);
-            else synthetic::collapseSelection();
-        }
-    } selection{foreground, false, inputBefore};
+    WordSelection selection(foreground);
+    if (action == Action::LastWord && !selection.prepare()) {
+        report.outcome = std::wstring(L"nothing done: ") + selection.failure();
+        return;
+    }
 
     if (!focusUnchanged(foreground)) {
         report.outcome = L"the focus moved before the copy";
@@ -297,9 +291,8 @@ void Pipeline::run(Action action, bool fromMenu, DWORD postedAt) {
     }
     DWORD sequenceBefore = GetClipboardSequenceNumber();
     if (action == Action::LastWord) {
-        selection.active = true;
-        if (!synthetic::selectLinePrefix()) {
-            report.outcome = L"could not select the line prefix";
+        if (!selection.select()) {
+            report.outcome = L"could not select the last word";
             return;
         }
     }
@@ -338,50 +331,10 @@ void Pipeline::run(Action action, bool fromMenu, DWORD postedAt) {
         report.outcome = L"nothing selected: the editor copied the whole line";
         return;
     }
-    if (action == Action::LastWord) {
-        selection.characters = unicode::graphemeCount(copied->text);
-        size_t start = lastWordStart(copied->text);
-        if (start == std::wstring::npos || copied->columnCopy || lineBreaks(copied->text) != 0) {
-            restore(copied->sequence);
-            report.outcome = L"nothing done: no last word on the current line";
-            return;
-        }
-        std::wstring suffix = copied->text.substr(start);
-        if (!focusUnchanged(foreground) || HookThread::lastTypedAt() != inputBefore ||
-            GetClipboardSequenceNumber() != copied->sequence) {
-            restore(copied->sequence);
-            report.outcome = L"nothing done: input changed before selecting the word";
-            return;
-        }
-        if (!synthetic::shrinkSelection(unicode::graphemeCount(std::wstring_view(copied->text).substr(0, start)))) {
-            restore(copied->sequence);
-            report.outcome = L"nothing done: the word is too long or navigation failed";
-            return;
-        }
-        selection.characters = unicode::graphemeCount(suffix);
-        DWORD beforeWordCopy = GetClipboardSequenceNumber();
-        synthetic::copy(keys, foreground.layout);
-        ULONGLONG wordCopyStart = nowMs();
-        while (GetClipboardSequenceNumber() == beforeWordCopy) {
-            bool timedOut = nowMs() - wordCopyStart >= kCopyMs;
-            if (timedOut || !pumpingWait(5, cancel_)) {
-                watchLateCopy({std::move(*snapshot), beforeWordCopy, foreground.process, foreground.exe, wordCopyStart});
-                report.outcome = L"the program did not copy the last word";
-                return;
-            }
-        }
-        auto word = readCopiedText(window_, cancel_, foreground.layout);
-        // Editors disagree about arrow movement across complex Unicode. Verify the exact text
-        // before any replacement; unsupported navigation must never overwrite adjacent text.
-        if (!word || word->text != suffix || word->lineCopy || word->columnCopy ||
-            !focusUnchanged(foreground) || HookThread::lastTypedAt() != inputBefore) {
-            report.notes.push_back(L"word selection expected " + decimal(suffix.size()) + L" units, copied " +
-                                   decimal(word ? word->text.size() : 0));
-            restore(word ? std::optional<DWORD>(word->sequence) : std::nullopt);
-            report.outcome = L"nothing done: last-word selection could not be verified";
-            return;
-        }
-        copied = std::move(word);
+    if (action == Action::LastWord && (copied->text != selection.text() || copied->columnCopy || !selection.unchanged())) {
+        restore(copied->sequence);
+        report.outcome = L"nothing done: last-word selection changed before conversion";
+        return;
     }
     const std::wstring& text = copied->text;
     report.notes.push_back(decimal(unicode::graphemeCount(text)) + L" characters" + (copied->columnCopy ? L" in a column" : L""));
@@ -460,13 +413,13 @@ void Pipeline::run(Action action, bool fromMenu, DWORD postedAt) {
         report.outcome = L"the focus moved before the paste";
         return;
     }
-    if (action == Action::LastWord && HookThread::lastTypedAt() != inputBefore) {
+    if (action == Action::LastWord && (HookThread::lastTypedAt() != inputBefore || !selection.unchanged())) {
         restore(sequenceAfterWrite);
         report.outcome = L"nothing done: input changed before the paste";
         return;
     }
     synthetic::paste(keys, foreground.layout);
-    selection.active = false;
+    selection.committed();
 
     if (targetLayout && settings.switchLayoutAfterConversion) {
         // A posted layout change can overtake queued keyboard input. Let the paste chord land

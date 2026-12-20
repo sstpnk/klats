@@ -15,9 +15,9 @@ struct Translation {
 
 const Translation kEnglish[] = {
     // Menu
-    {L"Сменить раскладку выделенного", L"Convert selection layout"},
+    {L"Сменить раскладку выделенного текста", L"Convert selected text layout"},
     {L"Сменить раскладку последнего слова", L"Convert last word layout"},
-    {L"Сменить регистр выделенного", L"Change selection case"},
+    {L"Сменить регистр выделенного текста", L"Change selected text case"},
     {L"Выберите пару раскладок…", L"Choose the layout pair…"},
     {L"Приостановить", L"Pause"},
     {L"Параметры…", L"Settings…"},
@@ -35,8 +35,6 @@ const Translation kEnglish[] = {
     // Settings
     {L"Параметры Клаца", L"Klats settings"},
     {L"Сочетания клавиш", L"Keyboard shortcuts"},
-    {L"Сменить раскладку", L"Convert layout"},
-    {L"Сменить регистр", L"Change case"},
     {L"Нажмите на поле и введите новое сочетание. Сочетание из одних модификаторов срабатывает, когда вы отпускаете клавиши. "
      L"Esc отменяет запись, Backspace убирает сочетание совсем.",
      L"Click a field and type a new combination. A modifier-only combination fires when you let the keys go. Esc cancels, "
