@@ -1,6 +1,8 @@
 # История версий
 
-## Windows 0.1.3s — 20 December 2026
+## Windows 0.1.2s — 20 December 2026
+
+Updated portable build:
 
 - Last-word conversion reads caret context through native editor APIs or UI Automation. It selects only the word and trailing whitespace, without flashing the entire line.
 - Fixed last-word conversion in long, soft-wrapped browser-editor sentences; added isolated Chromium textarea/contenteditable regression.
@@ -9,7 +11,7 @@
 - Desktop-test cleanup restores a running versioned portable EXE as well as Klats.exe.
 
 
-## Windows 0.1.2s — 20 December 2026
+Initial release changes:
 
 - Default shortcuts: Shift+Pause for selection layout, Shift+Scroll Lock for selection case.
 - Configurable Pause shortcut converts the last word before the caret and preserves trailing whitespace.

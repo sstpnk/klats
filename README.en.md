@@ -2,11 +2,11 @@
 
 A Windows-only fork of Klats. Fix keyboard layout and letter case with configurable shortcuts. Native C++20 / Win32; no typing history, dictionaries, or text uploads.
 
-[Download 0.1.3s](https://github.com/sstpnk/klats/releases/tag/windows-v0.1.3s) · [Русский](README.md)
+[Download 0.1.2s](https://github.com/sstpnk/klats/releases/tag/windows-v0.1.2s) · [Русский](README.md)
 
 ## Run
 
-Download `Klats-0.1.3s-windows-x64.exe`, put it in a permanent folder and run it. No installer or companion files. Requires Windows 10 1903+ or Windows 11, x64. The EXE has no publisher signature. Open settings or quit from the notification-area icon; starting the EXE again opens settings.
+Download `Klats-0.1.2s-windows-x64.exe`, put it in a permanent folder and run it. No installer or companion files. Requires Windows 10 1903+ or Windows 11, x64. The EXE has no publisher signature. Open settings or quit from the notification-area icon; starting the EXE again opens settings.
 
 | Default shortcut | Action |
 | --- | --- |
