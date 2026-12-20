@@ -20,8 +20,8 @@ struct Conversion {
 Direction detectDirection(std::wstring_view text, const LayoutTable& a, const LayoutTable& b,
                           Direction tieBreak = Direction::AToB);
 
-// One direction per call: every character found in the source layout is replaced by the character
-// on the same key in the target layout. Everything else passes through untouched.
+// Unique characters swap independently; shared punctuation follows the direction of its word.
+// The returned direction follows the last word, for the layout used after replacement.
 Conversion convertLayout(std::wstring_view text, const LayoutTable& a, const LayoutTable& b,
                          Direction tieBreak = Direction::AToB);
 

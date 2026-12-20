@@ -1,9 +1,34 @@
 #include "test.h"
 
 #include "core/layout_converter.h"
+#include "core/last_word.h"
 #include "fixtures/layouts.h"
 
 using klats::Direction;
+
+TEST("Mixed alphabets swap in both current layouts, including leading punctuation") {
+    for (Direction current : {Direction::AToB, Direction::BToA}) {
+        auto result = klats::convertLayout(L"тест ,kjr ", fixtures::us(), fixtures::russian(), current);
+        CHECK_EQ(result.text, std::wstring(L"ntcn блок "));
+        CHECK(result.direction == Direction::AToB);
+        CHECK_EQ(klats::convertLayout(result.text, fixtures::us(), fixtures::russian(), current).text,
+                 std::wstring(L"тест ,kjr "));
+        CHECK_EQ(klats::convertLayout(L"тестtest", fixtures::us(), fixtures::russian(), current).text,
+                 std::wstring(L"ntcnеуые"));
+    }
+}
+
+TEST("Last word includes trailing whitespace and preserves the preceding text") {
+    for (auto prefix : {L"первое ,kjr", L"первое ,kjr ", L"первое ,kjr   ", L"первое ,kjr\t", L"первое ,kjr\u00A0"}) {
+        auto start = klats::lastWordStart(prefix);
+        CHECK_EQ(start, size_t(7));
+        CHECK_EQ(std::wstring_view(prefix).substr(start, 4), std::wstring_view(L",kjr"));
+    }
+    CHECK_EQ(klats::lastWordStart(L"слово"), size_t(0));
+    CHECK_EQ(klats::lastWordStart(L""), std::wstring_view::npos);
+    CHECK_EQ(klats::lastWordStart(L"   \t"), std::wstring_view::npos);
+    CHECK_EQ(klats::lastWordStart(L"🙂 ,kjr  "), size_t(3));
+}
 
 namespace {
 

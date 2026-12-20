@@ -19,19 +19,37 @@ Direction detectDirection(std::wstring_view text, const LayoutTable& a, const La
 
 Conversion convertLayout(std::wstring_view text, const LayoutTable& a, const LayoutTable& b, Direction tieBreak) {
     Direction direction = detectDirection(text, a, b, tieBreak);
-    const LayoutTable& source = direction == Direction::AToB ? a : b;
-    const LayoutTable& target = direction == Direction::AToB ? b : a;
     std::wstring result;
     result.reserve(text.size());
-    unicode::forEachGrapheme(text, [&](std::wstring_view character) {
-        if (auto stroke = source.stroke(character)) {
-            if (auto mapped = target.character(*stroke)) {
-                result += *mapped;
-                return;
-            }
+    // Punctuation shared by both layouts follows its word. Unique characters always swap in
+    // their own direction, including when both alphabets occur inside the same word.
+    while (!text.empty()) {
+        size_t length = 0;
+        while (length < text.size() && !unicode::isWhitespace(text[length])) ++length;
+        if (length == 0) {
+            result += text.front();
+            text.remove_prefix(1);
+            continue;
         }
-        result += character;
-    });
+        auto word = text.substr(0, length);
+        Direction wordDirection = detectDirection(word, a, b, direction);
+        direction = wordDirection;
+        unicode::forEachGrapheme(word, [&](std::wstring_view character) {
+            auto inA = a.stroke(character);
+            auto inB = b.stroke(character);
+            bool forward = inA && !inB ? true : inB && !inA ? false : wordDirection == Direction::AToB;
+            const auto& stroke = forward ? inA : inB;
+            const LayoutTable& target = forward ? b : a;
+            if (stroke) {
+                if (auto mapped = target.character(*stroke)) {
+                    result += *mapped;
+                    return;
+                }
+            }
+            result += character;
+        });
+        text.remove_prefix(length);
+    }
     return {std::move(result), direction};
 }
 

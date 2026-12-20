@@ -1,4 +1,5 @@
 #include "hotkey_display.h"
+#include "core/number.h"
 
 #include "strings.h"
 
@@ -12,8 +13,8 @@ namespace {
 // answer «б» or «ж» for them while the Russian layout is active, and nothing for some keys.
 std::wstring keyName(uint8_t vk) {
     if ((vk >= '0' && vk <= '9') || (vk >= 'A' && vk <= 'Z')) return std::wstring(1, static_cast<wchar_t>(vk));
-    if (vk >= VK_F1 && vk <= VK_F24) return L"F" + std::to_wstring(vk - VK_F1 + 1);
-    if (vk >= VK_NUMPAD0 && vk <= VK_NUMPAD9) return L"Num " + std::to_wstring(vk - VK_NUMPAD0);
+    if (vk >= VK_F1 && vk <= VK_F24) return L"F" + decimal(vk - VK_F1 + 1);
+    if (vk >= VK_NUMPAD0 && vk <= VK_NUMPAD9) return L"Num " + decimal(vk - VK_NUMPAD0);
     switch (vk) {
     case VK_SPACE: return tr(L"Пробел");
     case VK_RETURN: return L"Enter";
@@ -52,9 +53,8 @@ std::wstring keyName(uint8_t vk) {
     case VK_DECIMAL: return L"Num .";
     case VK_DIVIDE: return L"Num /";
     default: {
-        wchar_t code[8];
-        swprintf_s(code, L"#%02X", vk);
-        return code;
+        constexpr wchar_t hex[] = L"0123456789ABCDEF";
+        return {L'#', hex[vk >> 4], hex[vk & 15]};
     }
     }
 }

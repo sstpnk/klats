@@ -13,16 +13,17 @@ struct Hotkey {
 
     constexpr bool isChord() const { return vk == 0; }
 
-    // A chord needs at least two modifiers; a key needs at least one and must not be a modifier
-    // itself, because a bare key would fire in the middle of typing.
+    // Chords need two modifiers. Bare Pause, Scroll Lock and function keys are allowed;
+    // ordinary typing keys need a modifier.
     bool isValid() const;
 
     friend constexpr bool operator==(const Hotkey&, const Hotkey&) = default;
 };
 
 namespace defaults {
-inline constexpr Hotkey layoutHotkey{0, {Modifier::Win, Modifier::Alt}};
-inline constexpr Hotkey caseHotkey{0x5A /* Z */, {Modifier::Win, Modifier::Alt}};
+inline constexpr Hotkey layoutHotkey{0x13 /* Pause */, {Modifier::Shift}};
+inline constexpr Hotkey caseHotkey{0x91 /* Scroll Lock */, {Modifier::Shift}};
+inline constexpr Hotkey lastWordHotkey{0x13 /* Pause */, {}};
 }  // namespace defaults
 
 // The settings value of a hotkey: bits 0-7 hold the virtual key, bits 8-11 the modifiers. A

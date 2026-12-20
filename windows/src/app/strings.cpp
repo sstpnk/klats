@@ -16,6 +16,7 @@ struct Translation {
 const Translation kEnglish[] = {
     // Menu
     {L"Сменить раскладку выделенного", L"Convert selection layout"},
+    {L"Сменить раскладку последнего слова", L"Convert last word layout"},
     {L"Сменить регистр выделенного", L"Change selection case"},
     {L"Выберите пару раскладок…", L"Choose the layout pair…"},
     {L"Приостановить", L"Pause"},
@@ -30,7 +31,6 @@ const Translation kEnglish[] = {
     {L"Клац — приостановлен", L"Klats — paused"},
     {L"Исправляет раскладку выделенного текста одним нажатием.", L"Fixes the layout of selected text with one press."},
     {L"Версия", L"Version"},
-    {L"Диктуй: голос в текст", L"Diktuy: voice to text"},
     {L"ОК", L"OK"},
     // Settings
     {L"Параметры Клаца", L"Klats settings"},
@@ -81,10 +81,10 @@ const Translation kEnglish[] = {
     {L"Готово", L"Done"},
     // Update offer
     {L"Вышел Клац {}", L"Klats {} is out"},
-    {L"У вас версия {}. Скачайте установщик и запустите его: он закроет Клац, поставит новую версию поверх старой и запустит "
-     L"её. Windows снова попросит подтвердить запуск, как при установке. Настройки сохранятся.",
-     L"You have version {}. Download the installer and run it: it closes Klats, installs the new version over the old one and "
-     L"starts it. Windows asks you to confirm the launch again, as during installation. Your settings stay."},
+    {L"У вас версия {}. Скачайте новый EXE, завершите Клац через меню значка и замените старый файл. "
+     L"Затем запустите новый EXE. Настройки сохранятся.",
+     L"You have version {}. Download the new EXE, quit Klats from its tray menu and replace the old file. "
+     L"Then start the new EXE. Your settings stay."},
     {L"Скачать", L"Download"},
     {L"Не сейчас", L"Not now"},
 };

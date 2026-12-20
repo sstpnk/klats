@@ -76,7 +76,7 @@ HotkeyRecorder::Outcome HotkeyRecorder::key(UINT vk, bool pressed, Modifiers hel
     keyPressed_ = true;
     if (vk == VK_ESCAPE) return Outcome::Cancelled;
     if (vk == VK_BACK || vk == VK_DELETE) return Outcome::Cleared;
-    if (held.empty() || vk > 0xFE) return Outcome::None;  // a bare key would fire in the middle of typing
+    if (vk > 0xFE || !Hotkey{static_cast<uint8_t>(vk), held}.isValid()) return Outcome::None;
     *candidate = Hotkey{static_cast<uint8_t>(vk), held};
     return Outcome::Candidate;
 }

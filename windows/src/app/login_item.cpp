@@ -1,4 +1,5 @@
 #include "login_item.h"
+#include "core/number.h"
 
 #include "log.h"
 
@@ -44,7 +45,7 @@ bool approved() {
 bool writeRun(const std::wstring& value) {
     LSTATUS status = RegSetKeyValueW(HKEY_CURRENT_USER, kRunKey, kValue, REG_SZ, value.c_str(),
                                      static_cast<DWORD>((value.size() + 1) * sizeof(wchar_t)));
-    if (status != ERROR_SUCCESS) log::write(L"autostart: could not write the Run value, error " + std::to_wstring(status));
+    if (status != ERROR_SUCCESS) log::write(L"autostart: could not write the Run value, error " + decimal(status));
     return status == ERROR_SUCCESS;
 }
 

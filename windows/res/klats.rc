@@ -22,7 +22,7 @@ BEGIN
     BEGIN
         BLOCK "041904B0"
         BEGIN
-            VALUE "CompanyName", "belokoz"
+            VALUE "CompanyName", "sstpnk"
             // Task Manager and the installer show this name.
             VALUE "FileDescription", "Клац"
             VALUE "FileVersion", KLATS_VERSION_STRING

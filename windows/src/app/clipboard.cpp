@@ -1,4 +1,5 @@
 #include "clipboard.h"
+#include "core/number.h"
 
 #include "common.h"
 #include "log.h"
@@ -13,6 +14,7 @@ namespace klats::app {
 namespace {
 
 constexpr size_t kMaxFormatBytes = 64 * 1024 * 1024;
+constexpr size_t kMaxSnapshotBytes = 64 * 1024 * 1024;
 constexpr ULONGLONG kSnapshotBudgetMs = 300;
 constexpr DWORD kOpenBudgetMs = 500;
 // About 0.1 s of conversion. Larger selections are left alone: they would take seconds with nothing
@@ -78,7 +80,7 @@ Open openClipboard(HWND owner, HANDLE cancel, DWORD budgetMs, std::optional<DWOR
     }
     DWORD holderProcess = 0;
     if (HWND holder = GetOpenClipboardWindow()) GetWindowThreadProcessId(holder, &holderProcess);
-    log::write(L"clipboard: could not open it for " + std::to_wstring(budgetMs) + L" ms; held by " +
+    log::write(L"clipboard: could not open it for " + decimal(budgetMs) + L" ms; held by " +
                (holderProcess ? processName(holderProcess) : std::wstring(L"a program without a window")));
     return Open::Busy;
 }
@@ -173,6 +175,7 @@ std::optional<ClipboardSnapshot> ClipboardSnapshot::take(HWND owner, HANDLE canc
     ULONGLONG start = nowMs();
     bool haveBitmap = false;
     bool haveMetafile = false;
+    size_t remaining = kMaxSnapshotBytes;
     for (UINT format = EnumClipboardFormats(0); format; format = EnumClipboardFormats(format)) {
         if (nowMs() - start > kSnapshotBudgetMs) {
             *failure = Failure::TooSlow;
@@ -215,7 +218,7 @@ std::optional<ClipboardSnapshot> ClipboardSnapshot::take(HWND owner, HANDLE canc
                 ++snapshot.skipped_;
                 continue;
             }
-            if (size > kMaxFormatBytes) {
+            if (size > remaining) {
                 *failure = Failure::TooLarge;
                 break;
             }
@@ -230,7 +233,12 @@ std::optional<ClipboardSnapshot> ClipboardSnapshot::take(HWND owner, HANDLE canc
                 continue;
             }
             UINT size = GetMetaFileBitsEx(picture->hMF, 0, nullptr);
-            if (size && size <= kMaxFormatBytes) {
+            if (size > remaining) {
+                GlobalUnlock(handle);
+                *failure = Failure::TooLarge;
+                break;
+            }
+            if (size) {
                 item.kind = Kind::MetafilePicture;
                 item.mapMode = picture->mm;
                 item.width = picture->xExt;
@@ -249,7 +257,7 @@ std::optional<ClipboardSnapshot> ClipboardSnapshot::take(HWND owner, HANDLE canc
                 ++snapshot.skipped_;
                 continue;
             }
-            if (GlobalSize(handle) > kMaxFormatBytes) {
+            if (GlobalSize(handle) > remaining) {
                 *failure = Failure::TooLarge;
                 break;
             }
@@ -260,6 +268,7 @@ std::optional<ClipboardSnapshot> ClipboardSnapshot::take(HWND owner, HANDLE canc
             }
             item.data = std::move(*bytes);
         }
+        remaining -= item.data.size();
         snapshot.items_.push_back(std::move(item));
     }
     CloseClipboard();

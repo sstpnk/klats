@@ -1,4 +1,5 @@
 #include "app.h"
+#include "core/number.h"
 
 #include "about_window.h"
 #include "common.h"
@@ -21,8 +22,6 @@
 #include <shellapi.h>
 #include <windowsx.h>
 #include <wtsapi32.h>
-#include <objidl.h>
-#include <gdiplus.h>
 
 #include <cwchar>
 #include <memory>
@@ -34,7 +33,7 @@ namespace {
 const wchar_t* kOwnerClass = L"KlatsTrayOwner";
 const wchar_t* kMutexName = L"Local\\io.github.belokoz.klats";
 const wchar_t* kShowSettingsMessage = L"Klats.ShowSettings";
-const wchar_t* kRepository = L"https://github.com/belokoz/klats";
+const wchar_t* kRepository = L"https://github.com/sstpnk/klats";
 
 constexpr UINT_PTR kTrayRetryTimer = 1;
 constexpr int kTrayRetries = 30;  // at logon the taskbar may take a while to appear
@@ -48,6 +47,7 @@ enum MenuId : UINT {
     kMenuAbout,
     kMenuLog,
     kMenuExit,
+    kMenuLastWord,
 };
 
 struct Options {
@@ -96,7 +96,7 @@ std::wstring windowsVersion() {
     RegGetValueW(HKEY_LOCAL_MACHINE, key, L"CurrentBuildNumber", RRF_RT_REG_SZ, nullptr, build, &size);
     size = sizeof revision;
     RegGetValueW(HKEY_LOCAL_MACHINE, key, L"UBR", RRF_RT_REG_DWORD, nullptr, &revision, &size);
-    return std::wstring(display) + L" (build " + build + L"." + std::to_wstring(revision) + L")";
+    return std::wstring(display) + L" (build " + build + L"." + decimal(revision) + L")";
 }
 
 std::wstring exePath() {
@@ -120,7 +120,13 @@ HWND runningKlats() {
         if (HWND window = FindWindowW(kOwnerClass, nullptr)) {
             DWORD process = 0;
             GetWindowThreadProcessId(window, &process);
-            return processName(process) == ownName ? window : nullptr;
+            std::wstring name = processName(process);
+            // Portable release files keep the version in their filename. A second launch must
+            // still find an already-running Klats.exe, including an older installed copy.
+            constexpr std::wstring_view prefix = L"klats-", suffix = L"-windows-x64.exe";
+            bool portable = name.size() > prefix.size() + suffix.size() && name.starts_with(prefix) && name.ends_with(suffix) &&
+                            AppVersion::parse(std::wstring_view(name).substr(prefix.size(), name.size() - prefix.size() - suffix.size())).has_value();
+            return name == ownName || name == L"klats.exe" || portable ? window : nullptr;
         }
         Sleep(100);
     }
@@ -244,6 +250,7 @@ void App::configureHotkeys() {
     std::vector<Binding> bindings;
     if (settings.layoutHotkey) bindings.push_back({Action::Layout, *settings.layoutHotkey});
     if (settings.caseHotkey) bindings.push_back({Action::Case, *settings.caseHotkey});
+    if (settings.lastWordHotkey) bindings.push_back({Action::LastWord, *settings.lastWordHotkey});
     hooks_.configure(bindings);
     hooks_.setPaused(settings.paused);
 }
@@ -292,6 +299,7 @@ void App::showMenu(POINT anchor, bool extended) {
         };
         item(kMenuLayout, tr(L"Сменить раскладку выделенного"), settings.layoutHotkey);
         item(kMenuCase, tr(L"Сменить регистр выделенного"), settings.caseHotkey);
+        item(kMenuLastWord, tr(L"Сменить раскладку последнего слова"), settings.lastWordHotkey);
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     }
     AppendMenuW(menu, MF_STRING | (settings.paused ? MF_CHECKED : MF_UNCHECKED), kMenuPause, tr(L"Приостановить"));
@@ -333,9 +341,10 @@ void App::command(UINT id, HWND target) {
     switch (id) {
     case kMenuLayout:
     case kMenuCase:
+    case kMenuLastWord:
         // The menu took the focus from the user's window: give it back before the copy keys go.
         if (target) SetForegroundWindow(target);
-        pipeline_.request(id == kMenuLayout ? Action::Layout : Action::Case, true);
+        pipeline_.request(id == kMenuLastWord ? Action::LastWord : id == kMenuLayout ? Action::Layout : Action::Case, true);
         break;
     case kMenuPause:
         setPaused(!settings_.snapshot().paused);
@@ -370,8 +379,8 @@ void App::showDebugWindows() {
         } else if (name == L"menu") {
             showMenu(trayAnchor(), false);
         } else if (name == L"update") {
-            std::wstring next = std::to_wstring(KLATS_VERSION_MAJOR) + L"." + std::to_wstring(KLATS_VERSION_MINOR) + L"." +
-                                std::to_wstring(KLATS_VERSION_PATCH + 1);
+            std::wstring next = decimal(KLATS_VERSION_MAJOR) + L"." + decimal(KLATS_VERSION_MINOR) + L"." +
+                                decimal(KLATS_VERSION_PATCH + 1);
             WindowsRelease release{AppVersion::parse(next).value_or(AppVersion()), std::wstring(kRepository) + L"/releases"};
             updates::offer(owner_, instance_, release, currentVersion());
         }
@@ -433,7 +442,7 @@ LRESULT App::handle(UINT message, WPARAM wParam, LPARAM lParam) {
     case WM_KLATS_HOOK_STATUS:
         switch (static_cast<HookStatus>(wParam)) {
         case HookStatus::Failed:
-            log::write(L"keyboard hook could not be installed, error " + std::to_wstring(lParam));
+            log::write(L"keyboard hook could not be installed, error " + decimal(lParam));
             break;
         case HookStatus::Reinstalled:
             log::write(L"keyboard hook reinstalled");
@@ -524,9 +533,6 @@ int run(HINSTANCE instance, const std::wstring& commandLine) {
 
     INITCOMMONCONTROLSEX controls{sizeof controls, ICC_STANDARD_CLASSES | ICC_LINK_CLASS};
     InitCommonControlsEx(&controls);
-    Gdiplus::GdiplusStartupInput gdiplusInput;
-    ULONG_PTR gdiplus = 0;
-    Gdiplus::GdiplusStartup(&gdiplus, &gdiplusInput, nullptr);
 
     int result = 0;
     {
@@ -535,7 +541,6 @@ int run(HINSTANCE instance, const std::wstring& commandLine) {
         result = app.run();
         g_app = nullptr;
     }
-    Gdiplus::GdiplusShutdown(gdiplus);
     if (mutex) CloseHandle(mutex);
     return result;
 }

@@ -14,8 +14,7 @@ namespace klats::app {
 
 namespace {
 
-const wchar_t* kRepositoryLink = L"https://github.com/belokoz/klats";
-const wchar_t* kDiktuyLink = L"https://diktuy.ru/?utm_source=klats&utm_medium=app&utm_campaign=about";
+const wchar_t* kRepositoryLink = L"https://github.com/sstpnk/klats";
 
 HWND g_about = nullptr;
 
@@ -43,8 +42,7 @@ void initialize(HWND dialog, AboutState& state) {
     setText(dialog, IDC_ABOUT_TITLE, tr(L"Клац"));
     setText(dialog, IDC_ABOUT_VERSION, std::wstring(tr(L"Версия")) + L" " KLATS_VERSION_WSTRING);
     setText(dialog, IDC_ABOUT_DESCRIPTION, tr(L"Исправляет раскладку выделенного текста одним нажатием."));
-    setText(dialog, IDC_ABOUT_REPO, L"<a>github.com/belokoz/klats</a>");
-    setText(dialog, IDC_ABOUT_DIKTUY, std::wstring(L"<a>") + tr(L"Диктуй: голос в текст") + L"</a>");
+    setText(dialog, IDC_ABOUT_REPO, L"<a>github.com/sstpnk/klats</a>");
     setText(dialog, IDC_ABOUT_LICENSE, L"MIT License");
     setText(dialog, IDOK, tr(L"ОК"));
 }
@@ -63,8 +61,8 @@ INT_PTR CALLBACK aboutProc(HWND dialog, UINT message, WPARAM wParam, LPARAM lPar
         if (drawPlainLink(dialog, lParam)) return FALSE;  // the link draws itself, with the plain font set
         auto* header = reinterpret_cast<const NMHDR*>(lParam);
         if ((header->code == NM_CLICK || header->code == NM_RETURN) &&
-            (header->idFrom == IDC_ABOUT_REPO || header->idFrom == IDC_ABOUT_DIKTUY)) {
-            openLink(header->idFrom == IDC_ABOUT_REPO ? kRepositoryLink : kDiktuyLink);
+            header->idFrom == IDC_ABOUT_REPO) {
+            openLink(kRepositoryLink);
             return TRUE;
         }
         return FALSE;

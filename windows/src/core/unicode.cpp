@@ -3,12 +3,30 @@
 #include <icu.h>
 
 #include <climits>
+#include <algorithm>
 
 namespace klats::unicode {
 
 namespace {
 
 const UChar* icuText(std::wstring_view text) { return reinterpret_cast<const UChar*>(text.data()); }
+
+// These scalars are NFC and never extend a neighbouring grapheme. Keep the common Windows
+// EN/RU path independent of ICU's large data mapping; all other text still uses full Unicode.
+bool basic(char32_t c) {
+    return c < 0x80 || (c >= 0x0410 && c <= 0x044F) || c == 0x0401 || c == 0x0451 || c == 0x2116;
+}
+
+wchar_t basicCase(wchar_t c, bool upper) {
+    if (upper) {
+        if ((c >= L'a' && c <= L'z') || (c >= L'а' && c <= L'я')) return c - 32;
+        if (c == L'ё') return L'Ё';
+    } else {
+        if ((c >= L'A' && c <= L'Z') || (c >= L'А' && c <= L'Я')) return c + 32;
+        if (c == L'Ё') return L'ё';
+    }
+    return c;
+}
 
 bool isHigh(wchar_t c) { return c >= 0xD800 && c <= 0xDBFF; }
 bool isLow(wchar_t c) { return c >= 0xDC00 && c <= 0xDFFF; }
@@ -38,6 +56,10 @@ std::wstring mapScalars(std::wstring_view text, bool upper) {
     std::wstring result;
     result.reserve(text.size());
     forEachScalar(text, [&](std::wstring_view scalar) {
+        if (scalar.size() == 1 && basic(scalar[0])) {
+            result += basicCase(scalar[0], upper);
+            return;
+        }
         UChar mapped[16];  // the longest full case mapping is three scalars
         UErrorCode error = U_ZERO_ERROR;
         int32_t length = upper
@@ -64,6 +86,14 @@ char32_t firstScalar(std::wstring_view text) {
 
 void forEachGrapheme(std::wstring_view text, const std::function<void(std::wstring_view)>& body) {
     if (text.empty()) return;
+    if (std::all_of(text.begin(), text.end(), [](wchar_t c) { return basic(c); })) {
+        while (!text.empty()) {
+            size_t length = text.starts_with(L"\r\n") ? 2 : 1;
+            body(text.substr(0, length));
+            text.remove_prefix(length);
+        }
+        return;
+    }
     UErrorCode error = U_ZERO_ERROR;
     UBreakIterator* iterator = text.size() <= INT32_MAX
         ? ubrk_open(UBRK_CHARACTER, "", icuText(text), static_cast<int32_t>(text.size()), &error)
@@ -88,6 +118,7 @@ size_t graphemeCount(std::wstring_view text) {
 }
 
 std::wstring nfc(std::wstring_view text) {
+    if (std::all_of(text.begin(), text.end(), [](wchar_t c) { return basic(c); })) return std::wstring(text);
     char32_t scalar;
     if (isSingleScalar(text, &scalar) && u_getIntPropertyValue(static_cast<UChar32>(scalar), UCHAR_NFC_QUICK_CHECK) != UNORM_NO) {
         return std::wstring(text);
@@ -117,24 +148,33 @@ std::wstring uppercased(std::wstring_view text) { return mapScalars(text, true);
 std::wstring lowercased(std::wstring_view text) { return mapScalars(text, false); }
 
 bool isCased(std::wstring_view grapheme) {
+    if (grapheme.size() == 1 && basic(grapheme[0])) return basicCase(grapheme[0], true) != basicCase(grapheme[0], false);
     char32_t scalar;
     if (isSingleScalar(grapheme, &scalar) && u_hasBinaryProperty(static_cast<UChar32>(scalar), UCHAR_CASED)) return true;
     return !canonicallyEqual(grapheme, uppercased(grapheme)) || !canonicallyEqual(grapheme, lowercased(grapheme));
 }
 
 bool isUppercase(std::wstring_view grapheme) {
+    if (grapheme.size() == 1 && basic(grapheme[0])) return basicCase(grapheme[0], false) != grapheme[0];
     char32_t scalar;
     if (isSingleScalar(grapheme, &scalar) && u_isUUppercase(static_cast<UChar32>(scalar))) return true;
     return canonicallyEqual(grapheme, uppercased(grapheme)) && isCased(grapheme);
 }
 
 bool isLowercase(std::wstring_view grapheme) {
+    if (grapheme.size() == 1 && basic(grapheme[0])) return basicCase(grapheme[0], true) != grapheme[0];
     char32_t scalar;
     if (isSingleScalar(grapheme, &scalar) && u_isULowercase(static_cast<UChar32>(scalar))) return true;
     return canonicallyEqual(grapheme, lowercased(grapheme)) && isCased(grapheme);
 }
 
-bool isWhitespace(char32_t scalar) { return u_isUWhiteSpace(static_cast<UChar32>(scalar)) != 0; }
-bool isControl(char32_t scalar) { return u_charType(static_cast<UChar32>(scalar)) == U_CONTROL_CHAR; }
+bool isWhitespace(char32_t scalar) {
+    if (basic(scalar)) return scalar == L' ' || (scalar >= L'\t' && scalar <= L'\r');
+    return u_isUWhiteSpace(static_cast<UChar32>(scalar)) != 0;
+}
+bool isControl(char32_t scalar) {
+    if (basic(scalar)) return scalar < 0x20 || scalar == 0x7F;
+    return u_charType(static_cast<UChar32>(scalar)) == U_CONTROL_CHAR;
+}
 
 }  // namespace klats::unicode

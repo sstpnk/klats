@@ -17,6 +17,7 @@ enum class CopyKeys { Insert, Ctrl };
 struct Settings {
     std::optional<Hotkey> layoutHotkey = defaults::layoutHotkey;
     std::optional<Hotkey> caseHotkey = defaults::caseHotkey;
+    std::optional<Hotkey> lastWordHotkey = defaults::lastWordHotkey;
     bool switchLayoutAfterConversion = true;
     CaseMode caseMode = CaseMode::Invert;
     // «LANGID:KLID» ids of the pair to convert between. Empty means «pick automatically».

@@ -1,4 +1,5 @@
 #include "settings_store.h"
+#include "core/number.h"
 
 #include "log.h"
 
@@ -38,13 +39,13 @@ std::vector<std::wstring> readStrings(const wchar_t* name) {
 
 void writeDword(const wchar_t* name, DWORD value) {
     LSTATUS status = RegSetKeyValueW(HKEY_CURRENT_USER, kKey, name, REG_DWORD, &value, sizeof value);
-    if (status != ERROR_SUCCESS) log::write(L"settings: could not save " + std::wstring(name) + L", error " + std::to_wstring(status));
+    if (status != ERROR_SUCCESS) log::write(L"settings: could not save " + std::wstring(name) + L", error " + decimal(status));
 }
 
 void writeString(const wchar_t* name, const std::wstring& value) {
     LSTATUS status = RegSetKeyValueW(HKEY_CURRENT_USER, kKey, name, REG_SZ, value.c_str(),
                                      static_cast<DWORD>((value.size() + 1) * sizeof(wchar_t)));
-    if (status != ERROR_SUCCESS) log::write(L"settings: could not save " + std::wstring(name) + L", error " + std::to_wstring(status));
+    if (status != ERROR_SUCCESS) log::write(L"settings: could not save " + std::wstring(name) + L", error " + decimal(status));
 }
 
 void writeStrings(const wchar_t* name, const std::vector<std::wstring>& values) {
@@ -56,7 +57,7 @@ void writeStrings(const wchar_t* name, const std::vector<std::wstring>& values) 
     buffer += L'\0';
     LSTATUS status = RegSetKeyValueW(HKEY_CURRENT_USER, kKey, name, REG_MULTI_SZ, buffer.c_str(),
                                      static_cast<DWORD>(buffer.size() * sizeof(wchar_t)));
-    if (status != ERROR_SUCCESS) log::write(L"settings: could not save " + std::wstring(name) + L", error " + std::to_wstring(status));
+    if (status != ERROR_SUCCESS) log::write(L"settings: could not save " + std::wstring(name) + L", error " + decimal(status));
 }
 
 }  // namespace
@@ -64,6 +65,7 @@ void writeStrings(const wchar_t* name, const std::vector<std::wstring>& values) 
 SettingsStore::SettingsStore() {
     if (auto value = readDword(L"LayoutHotkey")) settings_.layoutHotkey = decodeHotkey(*value, defaults::layoutHotkey);
     if (auto value = readDword(L"CaseHotkey")) settings_.caseHotkey = decodeHotkey(*value, defaults::caseHotkey);
+    if (auto value = readDword(L"LastWordHotkey")) settings_.lastWordHotkey = decodeHotkey(*value, defaults::lastWordHotkey);
     if (auto value = readDword(L"SwitchLayoutAfterConversion")) settings_.switchLayoutAfterConversion = *value != 0;
     if (auto value = readString(L"CaseMode")) settings_.caseMode = *value == L"lowercase" ? CaseMode::Lowercase : CaseMode::Invert;
     settings_.layoutPair = readStrings(L"LayoutPair");
@@ -85,6 +87,7 @@ void SettingsStore::update(const std::function<void(Settings&)>& change) {
     const Settings& after = settings_;
     if (after.layoutHotkey != before.layoutHotkey) writeDword(L"LayoutHotkey", encodeHotkey(after.layoutHotkey));
     if (after.caseHotkey != before.caseHotkey) writeDword(L"CaseHotkey", encodeHotkey(after.caseHotkey));
+    if (after.lastWordHotkey != before.lastWordHotkey) writeDword(L"LastWordHotkey", encodeHotkey(after.lastWordHotkey));
     if (after.switchLayoutAfterConversion != before.switchLayoutAfterConversion) {
         writeDword(L"SwitchLayoutAfterConversion", after.switchLayoutAfterConversion ? 1 : 0);
     }

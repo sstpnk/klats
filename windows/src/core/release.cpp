@@ -1,4 +1,5 @@
 #include "release.h"
+#include "core/number.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -72,7 +73,7 @@ std::optional<Candidate> readEntry(std::string_view entry, std::string_view tag,
     constexpr std::string_view tagPrefix = "windows-v";
     if (tag.substr(0, tagPrefix.size()) != tagPrefix) return std::nullopt;
     std::string_view number = tag.substr(tagPrefix.size());
-    for (char c : number) {
+    for (char c : number.substr(0, number.size() - (number.ends_with('s') ? 1 : 0))) {
         if (!(c >= '0' && c <= '9') && c != '.') return std::nullopt;
     }
     auto version = AppVersion::parse(widen(number));
@@ -107,6 +108,10 @@ std::optional<AppVersion> AppVersion::parse(std::wstring_view text) {
     if (!text.empty() && (text.front() == L'v' || text.front() == L'V')) text.remove_prefix(1);
 
     AppVersion version;
+    if (text.ends_with(L's')) {
+        version.forkSuffix_ = true;
+        text.remove_suffix(1);
+    }
     while (true) {
         size_t dot = text.find(L'.');
         std::wstring_view piece = text.substr(0, dot);
@@ -130,8 +135,9 @@ std::wstring AppVersion::toString() const {
     std::wstring text;
     for (size_t i = 0; i < parts_.size(); ++i) {
         if (i) text += L'.';
-        text += std::to_wstring(parts_[i]);
+        text += decimal(parts_[i]);
     }
+    if (forkSuffix_) text += L's';
     return text;
 }
 
@@ -142,7 +148,7 @@ std::strong_ordering operator<=>(const AppVersion& a, const AppVersion& b) {
         uint64_t y = i < b.parts_.size() ? b.parts_[i] : 0;
         if (x != y) return x <=> y;
     }
-    return std::strong_ordering::equal;
+    return a.forkSuffix_ <=> b.forkSuffix_;
 }
 
 std::optional<FeedPage> readReleaseFeed(std::string_view atom, std::string_view repositoryID, std::string_view arch) {

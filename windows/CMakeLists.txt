@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
-project(Klats VERSION 0.1.1 LANGUAGES CXX RC)
+project(Klats VERSION 0.1.2 LANGUAGES CXX RC)
+set(KLATS_DISPLAY_VERSION "${PROJECT_VERSION}s")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -13,7 +14,8 @@ if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
 endif()
 
 # Optimise for size: Klats spends its life waiting, and a small exe loads and pages in faster.
-set(CMAKE_CXX_FLAGS_RELEASE "/O1 /Gy /Gw /DNDEBUG")
+set(CMAKE_CXX_FLAGS_RELEASE "/O1 /Gy /Gw /GR- /Zc:inline /DNDEBUG")
+set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
 add_compile_definitions(UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00)
 add_compile_options($<$<COMPILE_LANGUAGE:CXX>:/W4> $<$<COMPILE_LANGUAGE:CXX>:/permissive->
                     $<$<COMPILE_LANGUAGE:CXX>:/utf-8> $<$<COMPILE_LANGUAGE:CXX>:/Zc:__cplusplus>
@@ -32,9 +34,12 @@ add_library(klats_core STATIC
     src/core/layout_table.cpp
     src/core/release.cpp
     src/core/unicode.cpp
+    src/core/delay_load.cpp
 )
 target_include_directories(klats_core PUBLIC src)
-target_link_libraries(klats_core PUBLIC icu)
+target_link_libraries(klats_core PUBLIC icu delayimp)
+# Unicode data is loaded only for text that needs ICU; ordinary EN/RU typing stays small.
+target_link_options(klats_core INTERFACE /DELAYLOAD:icu.dll /INCLUDE:__pfnDliNotifyHook2)
 
 # The layout reader of the app, shared with the fixture generator.
 add_library(klats_layouts STATIC src/app/common.cpp src/app/input_sources.cpp)
@@ -65,6 +70,7 @@ add_executable(Klats WIN32
 )
 target_include_directories(Klats PRIVATE src "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(Klats PRIVATE klats_layouts comctl32 gdi32 gdiplus imm32 ole32 shell32 winhttp winmm wtsapi32)
+target_link_options(Klats PRIVATE /DELAYLOAD:winhttp.dll /DELAYLOAD:gdiplus.dll /DELAY:UNLOAD)
 # Statically imported DLLs that are not KnownDLLs load from System32 only, never from Downloads.
 target_link_options(Klats PRIVATE /DEPENDENTLOADFLAG:0x800)
 set_source_files_properties(res/klats.rc PROPERTIES OBJECT_DEPENDS
@@ -89,6 +95,9 @@ add_test(NAME core COMMAND klats_tests)
 # the keyboard focus for half a minute.
 add_executable(klats_e2e tests/e2e/e2e.cpp)
 target_link_libraries(klats_e2e PRIVATE user32)
+
+add_executable(klats_smoke tests/e2e/smoke.cpp src/app/clipboard.cpp src/app/log.cpp)
+target_link_libraries(klats_smoke PRIVATE klats_layouts user32 gdi32 shell32 ole32 psapi)
 
 # Developer tools. `cmake --build <dir> --target fixtures` regenerates tests/fixtures/layouts.h;
 # `--target icon` regenerates res/klats.ico from the site's 1024-pixel icon.

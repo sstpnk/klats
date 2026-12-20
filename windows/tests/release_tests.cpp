@@ -1,11 +1,19 @@
 #include "test.h"
 
 #include "core/release.h"
+#include "core/number.h"
 
 #include <string>
 #include <vector>
 
 using klats::AppVersion;
+
+TEST("Integer formatting covers version, log timestamps and integer limits") {
+    CHECK_EQ(klats::decimal(0), std::wstring(L"0"));
+    CHECK_EQ(klats::decimal(7, 3), std::wstring(L"007"));
+    CHECK_EQ(klats::decimal(INT64_MIN), std::wstring(L"-9223372036854775808"));
+    CHECK_EQ(klats::decimal(UINT64_MAX), std::wstring(L"18446744073709551615"));
+}
 
 TEST("Номер версии: читается из номера и из тега") {
     const std::pair<const wchar_t*, const wchar_t*> cases[] = {
@@ -13,6 +21,7 @@ TEST("Номер версии: читается из номера и из тег
         {L"v0.2.0", L"0.2.0"},
         {L" V1.10 ", L"1.10"},
         {L"2", L"2"},
+        {L"0.1.2s", L"0.1.2s"},
     };
     for (auto [text, expected] : cases) {
         auto version = AppVersion::parse(text);
@@ -34,6 +43,8 @@ TEST("Номер версии: сравнение по частям, а не к�
         {L"0.1.9", L"0.1.10"},
         {L"0.9.9", L"1.0"},
         {L"0.1", L"0.1.1"},
+        {L"0.1.2", L"0.1.2s"},
+        {L"0.1.2s", L"0.1.3s"},
     };
     for (auto [lower, higher] : cases) {
         auto a = AppVersion::parse(lower);
@@ -54,10 +65,10 @@ TEST("Номер версии: недостающие части равны ну
 
 namespace {
 
-const char* kRepository = "1375942669";
+const char* kRepository = "1504358055";
 
 std::string entry(const std::string& tag, const std::string& link = {}, const std::string& repository = kRepository) {
-    std::string href = link.empty() ? "https://github.com/belokoz/klats/releases/tag/" + tag : link;
+    std::string href = link.empty() ? "https://github.com/sstpnk/klats/releases/tag/" + tag : link;
     return "  <entry>\n"
            "    <id>tag:github.com,2008:Repository/" + repository + "/" + tag + "</id>\n"
            "    <updated>2026-10-05T10:00:00Z</updated>\n"
@@ -71,8 +82,8 @@ std::string feed(const std::vector<std::string>& entries) {
     std::string text =
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
         "<feed xmlns=\"http://www.w3.org/2005/Atom\" xml:lang=\"en-US\">\n"
-        "  <id>tag:github.com,2008:https://github.com/belokoz/klats/releases</id>\n"
-        "  <link type=\"text/html\" rel=\"alternate\" href=\"https://github.com/belokoz/klats/releases\"/>\n"
+        "  <id>tag:github.com,2008:https://github.com/sstpnk/klats/releases</id>\n"
+        "  <link type=\"text/html\" rel=\"alternate\" href=\"https://github.com/sstpnk/klats/releases\"/>\n"
         "  <title>Release notes from klats</title>\n";
     for (const auto& e : entries) text += e;
     return text + "</feed>\n";
@@ -90,7 +101,7 @@ TEST("Лента релизов: свежий Windows-релиз и ссылка
     if (release) {
         CHECK_EQ(release->version.toString(), std::wstring(L"0.1.1"));
         CHECK_EQ(release->downloadURL,
-                 std::wstring(L"https://github.com/belokoz/klats/releases/download/windows-v0.1.1/Klats-0.1.1-windows-x64.exe"));
+                 std::wstring(L"https://github.com/sstpnk/klats/releases/download/windows-v0.1.1/Klats-0.1.1-windows-x64.exe"));
     }
 }
 
@@ -115,8 +126,8 @@ TEST("Лента релизов: записи другого репозитор�
 
 TEST("Лента релизов: ссылка ведёт только на GitHub и только на этот тег") {
     CHECK(!newest(feed({entry("windows-v1.0.0", "https://example.com/belokoz/klats/releases/tag/windows-v1.0.0")})).has_value());
-    CHECK(!newest(feed({entry("windows-v1.0.0", "http://github.com/belokoz/klats/releases/tag/windows-v1.0.0")})).has_value());
-    CHECK(!newest(feed({entry("windows-v1.0.0", "https://github.com/belokoz/klats/releases/tag/windows-v2.0.0")})).has_value());
+    CHECK(!newest(feed({entry("windows-v1.0.0", "http://github.com/sstpnk/klats/releases/tag/windows-v1.0.0")})).has_value());
+    CHECK(!newest(feed({entry("windows-v1.0.0", "https://github.com/sstpnk/klats/releases/tag/windows-v2.0.0")})).has_value());
     CHECK(!newest(feed({entry("windows-v1.0.0", "https://github.com/a&b/klats/releases/tag/windows-v1.0.0")})).has_value());
 }
 
@@ -128,8 +139,8 @@ TEST("Лента релизов: репозиторий переименовал
 
 TEST("Лента релизов: порядок атрибутов ссылки не важен") {
     std::string e = entry("windows-v1.0.0");
-    std::string from = "<link rel=\"alternate\" type=\"text/html\" href=\"https://github.com/belokoz/klats/releases/tag/windows-v1.0.0\"/>";
-    std::string to = "<link href=\"https://github.com/belokoz/klats/releases/tag/windows-v1.0.0\" type=\"text/html\" rel=\"alternate\"/>";
+    std::string from = "<link rel=\"alternate\" type=\"text/html\" href=\"https://github.com/sstpnk/klats/releases/tag/windows-v1.0.0\"/>";
+    std::string to = "<link href=\"https://github.com/sstpnk/klats/releases/tag/windows-v1.0.0\" type=\"text/html\" rel=\"alternate\"/>";
     e.replace(e.find(from), from.size(), to);
     CHECK(newest(feed({e})).has_value());
 }
@@ -137,7 +148,7 @@ TEST("Лента релизов: порядок атрибутов ссылки 
 TEST("Лента релизов: установщик для своей архитектуры") {
     auto release = newest(feed({entry("windows-v1.0.0")}), "arm64");
     CHECK(release && release->downloadURL ==
-                         L"https://github.com/belokoz/klats/releases/download/windows-v1.0.0/Klats-1.0.0-windows-arm64.exe");
+                         L"https://github.com/sstpnk/klats/releases/download/windows-v1.0.0/Klats-1.0.0-windows-arm64.exe");
     CHECK(!newest(feed({entry("windows-v1.0.0")}), "x64/../evil").has_value());
 }
 
@@ -169,13 +180,13 @@ TEST("Лента релизов: страница без Windows-релизов 
 TEST("Лента релизов: мусор и слишком большой ответ") {
     CHECK(!newest("").has_value());
     CHECK(!newest("not a feed").has_value());
-    CHECK(!newest("<entry><id>tag:github.com,2008:Repository/1375942669/windows-v1.0.0</id>").has_value());
+    CHECK(!newest("<entry><id>tag:github.com,2008:Repository/1504358055/windows-v1.0.0</id>").has_value());
     std::string huge = feed({entry("windows-v1.0.0")}) + std::string(2 << 20, ' ');
     CHECK(!newest(huge).has_value());
 }
 
 TEST("Ссылки: открываются только GitHub по HTTPS") {
-    for (const wchar_t* url : {L"https://github.com/belokoz/klats/releases/download/windows-v1.0.0/Klats-1.0.0-windows-x64.exe",
+    for (const wchar_t* url : {L"https://github.com/sstpnk/klats/releases/download/windows-v1.0.0/Klats-1.0.0-windows-x64.exe",
                                L"https://objects.githubusercontent.com/x", L"https://release-assets.githubusercontent.com/a?b=c&d=%20",
                                L"https://github.com"}) {
         CHECK(klats::isGitHubLink(url));
@@ -186,5 +197,15 @@ TEST("Ссылки: открываются только GitHub по HTTPS") {
                                L"https://ｇithub.com/x", L"https://github.com/a b", L"https://github.com/a\nb", L"https://.github.com/x",
                                L"https://", L"github.com/x"}) {
         CHECK(!klats::isGitHubLink(url));
+    }
+}
+
+TEST("Stable fork release keeps the s suffix in its portable download URL") {
+    auto release = klats::newestWindowsRelease(feed({entry("windows-v0.1.2s")}), kRepository, "x64");
+    CHECK(release.has_value());
+    if (release) {
+        CHECK_EQ(release->version.toString(), std::wstring(L"0.1.2s"));
+        CHECK_EQ(release->downloadURL,
+                 std::wstring(L"https://github.com/sstpnk/klats/releases/download/windows-v0.1.2s/Klats-0.1.2s-windows-x64.exe"));
     }
 }

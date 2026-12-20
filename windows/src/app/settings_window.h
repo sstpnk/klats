@@ -38,7 +38,6 @@ private:
     void commit(HotkeyRecorder& recorder, std::optional<Hotkey> hotkey);
     void showError(const std::wstring& message, bool warning = false);
     std::optional<Hotkey>& stored(HotkeyRecorder& recorder, Settings& settings);
-    HotkeyRecorder& other(HotkeyRecorder& recorder) { return &recorder == &layout_ ? case_ : layout_; }
     void collapse(int fromDialogUnitsY, int byDialogUnits, std::initializer_list<int> hidden);
 
     HINSTANCE instance_;
@@ -49,6 +48,7 @@ private:
     HFONT headerFont_ = nullptr;
     HotkeyRecorder layout_;
     HotkeyRecorder case_;
+    HotkeyRecorder lastWord_;
     HotkeyRecorder* recording_ = nullptr;
     std::vector<KeyboardLayout> layouts_;
     COLORREF errorColor_ = RGB(0xC4, 0x2B, 0x1C);

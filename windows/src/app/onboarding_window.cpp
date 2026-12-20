@@ -1,4 +1,5 @@
 #include "onboarding_window.h"
+#include "core/number.h"
 
 #include "hotkey_display.h"
 #include "log.h"
@@ -32,7 +33,7 @@ void OnboardingWindow::show() {
         g_window = this;
         window_ = CreateDialogParamW(instance_, MAKEINTRESOURCEW(IDD_ONBOARDING), nullptr, dialogProc, 0);
         if (!window_) {
-            log::write(L"first-run window could not be created, error " + std::to_wstring(GetLastError()));
+            log::write(L"first-run window could not be created, error " + decimal(GetLastError()));
             return;
         }
     }

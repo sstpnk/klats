@@ -1,5 +1,16 @@
 # История версий
 
+## Windows 0.1.2s — 20 December 2026
+
+- Default shortcuts: Shift+Pause for selection layout, Shift+Scroll Lock for selection case.
+- Configurable Pause shortcut converts the last word before the caret and preserves trailing whitespace.
+- Mixed-alphabet selections convert in both directions in one operation.
+- Smaller portable EXE, delayed Unicode/network dependencies, shorter graphics lifetime and idle heap-cache reclamation.
+- Aggregate clipboard snapshot budget and desktop Edit/RichEdit regression coverage.
+- Windows-only fork links now point to sstpnk/klats; promotional links removed.
+- Single EXE distribution; no installer. See docs/windows/PERFORMANCE.md for measurements and the Rust assessment.
+
+
 ## 0.2.0 — 2 октября 2026
 
 - Исправлено: Клац 0.1.0 не запускался на macOS 13 и 14 («Не удается открыть программу»). Новый Swift вставлял вызов функции, которая есть только в macOS 15 и новее. Теперь своя копия лежит внутри приложения.

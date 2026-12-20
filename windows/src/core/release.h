@@ -12,7 +12,7 @@ namespace klats {
 // and 0.2.0 are the same version.
 class AppVersion {
 public:
-    // Only digits and dots: «0.2.0-beta» or «1.+2» is not a release number.
+    // Digits and dots, optionally with this fork's stable 's' suffix. Beta tags are skipped.
     static std::optional<AppVersion> parse(std::wstring_view text);
 
     const std::vector<uint64_t>& parts() const { return parts_; }
@@ -23,6 +23,7 @@ public:
 
 private:
     std::vector<uint64_t> parts_;
+    bool forkSuffix_ = false;
 };
 
 // The newest Windows release, read from GitHub's releases.atom feed of the repository.

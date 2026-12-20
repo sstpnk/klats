@@ -4,7 +4,7 @@
 
 #include <shlobj.h>
 
-#include <cstdio>
+#include "core/number.h"
 #include <mutex>
 
 namespace klats::app::log {
@@ -40,10 +40,10 @@ void open() {
 void write(std::wstring_view message) {
     SYSTEMTIME time;
     GetLocalTime(&time);
-    wchar_t stamp[32];
-    swprintf_s(stamp, L"%04u-%02u-%02u %02u:%02u:%02u.%03u ", time.wYear, time.wMonth, time.wDay, time.wHour,
-               time.wMinute, time.wSecond, time.wMilliseconds);
-    std::string line = utf8(std::wstring(stamp) + std::wstring(message) + L"\n");
+    std::wstring stamp = decimal(time.wYear, 4) + L"-" + decimal(time.wMonth, 2) + L"-" + decimal(time.wDay, 2) +
+                         L" " + decimal(time.wHour, 2) + L":" + decimal(time.wMinute, 2) + L":" + decimal(time.wSecond, 2) +
+                         L"." + decimal(time.wMilliseconds, 3) + L" ";
+    std::string line = utf8(stamp + std::wstring(message) + L"\n");
 
     std::lock_guard lock(mutex);
     if (path.empty()) return;

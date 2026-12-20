@@ -1,4 +1,5 @@
 #include "update_checker.h"
+#include "core/number.h"
 
 #include "common.h"
 #include "log.h"
@@ -20,11 +21,11 @@ namespace klats::app::updates {
 
 namespace {
 
-// belokoz/klats by its numeric id: a feed entry only counts when it carries this number, so a
+// sstpnk/klats by its numeric id: a feed entry only counts when it carries this number, so a
 // stranger who later registers the name cannot answer here.
-constexpr const char* kRepositoryId = "1375942669";
+constexpr const char* kRepositoryId = "1504358055";
 constexpr const wchar_t* kHost = L"github.com";
-constexpr const wchar_t* kFeedPath = L"/belokoz/klats/releases.atom";
+constexpr const wchar_t* kFeedPath = L"/sstpnk/klats/releases.atom";
 constexpr size_t kMaxFeed = 1 << 20;
 constexpr size_t kFullPage = 10;  // GitHub's feed never holds more entries
 constexpr int kMaxPages = 5;
@@ -78,7 +79,7 @@ std::optional<Response> ask(const wchar_t* verb, const std::wstring& path, bool*
             *networkDown = error == ERROR_WINHTTP_NAME_NOT_RESOLVED || error == ERROR_WINHTTP_CANNOT_CONNECT ||
                            error == ERROR_WINHTTP_TIMEOUT || error == ERROR_WINHTTP_CONNECTION_ERROR;
         }
-        log::write(L"update check: no answer from GitHub, error " + std::to_wstring(error));
+        log::write(L"update check: no answer from GitHub, error " + decimal(error));
         return std::nullopt;
     }
     Response response;
@@ -144,7 +145,7 @@ std::optional<FeedPage> windowsPage() {
         }
         if (!response) return std::nullopt;
         if (response->status != 200) {
-            log::write(L"update check: GitHub answered HTTP " + std::to_wstring(response->status));
+            log::write(L"update check: GitHub answered HTTP " + decimal(response->status));
             return std::nullopt;
         }
         auto page = readReleaseFeed(response->body, kRepositoryId, "x64");
@@ -186,7 +187,7 @@ DWORD WINAPI checkThread(void* parameter) {
             break;
         }
         log::write(L"update check: no installer for " + release.version.toString() + L" (HTTP " +
-                   std::to_wstring(response->status) + L")");
+                   decimal(response->status) + L")");
     }
     if (!offered) return 0;
     log::write(L"update check: " + offered->version.toString() + L" is out, offering it to " + job->current.toString());
@@ -217,8 +218,8 @@ void check(HWND owner, const AppVersion& current) {
 void offer(HWND owner, HINSTANCE instance, const WindowsRelease& release, const AppVersion& current) {
     constexpr int kDownload = 100;
     std::wstring title = tr(L"Вышел Клац {}", release.version.toString());
-    std::wstring content = tr(L"У вас версия {}. Скачайте установщик и запустите его: он закроет Клац, поставит новую версию поверх "
-                              L"старой и запустит её. Windows снова попросит подтвердить запуск, как при установке. Настройки сохранятся.",
+    std::wstring content = tr(L"У вас версия {}. Скачайте новый EXE, завершите Клац через меню значка и замените старый файл. "
+                              L"Затем запустите новый EXE. Настройки сохранятся.",
                               current.toString());
     TASKDIALOG_BUTTON buttons[] = {{kDownload, tr(L"Скачать")}, {IDCANCEL, tr(L"Не сейчас")}};
     TASKDIALOGCONFIG config{};

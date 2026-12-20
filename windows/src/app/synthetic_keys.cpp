@@ -3,6 +3,7 @@
 #include "common.h"
 
 #include <array>
+#include <vector>
 
 namespace klats::app::synthetic {
 
@@ -58,6 +59,33 @@ void paste(CopyKeys keys, HKL layout) {
 void mask() {
     std::array<INPUT, 2> inputs = {key(0xE8, 0, true), key(0xE8, 0, false)};
     SendInput(static_cast<UINT>(inputs.size()), inputs.data(), sizeof(INPUT));
+}
+
+void collapseSelection() {
+    std::array<INPUT, 2> inputs = {key(VK_RIGHT, 0x4D, true, true), key(VK_RIGHT, 0x4D, false, true)};
+    SendInput(static_cast<UINT>(inputs.size()), inputs.data(), sizeof(INPUT));
+}
+
+bool selectLinePrefix() {
+    std::array<INPUT, 4> inputs = {
+        key(VK_LSHIFT, kLeftShiftScan, true), key(VK_HOME, 0x47, true, true),
+        key(VK_HOME, 0x47, false, true), key(VK_LSHIFT, kLeftShiftScan, false)};
+    return SendInput(static_cast<UINT>(inputs.size()), inputs.data(), sizeof(INPUT)) == inputs.size();
+}
+
+bool shrinkSelection(size_t characters) {
+    // Bound the keyboard batch. Long or unusual selections are left alone.
+    if (characters == 0) return true;
+    if (characters > 4096) return false;
+    std::vector<INPUT> inputs;
+    inputs.reserve(2 + 2 * characters);
+    inputs.push_back(key(VK_LSHIFT, kLeftShiftScan, true));
+    for (size_t i = 0; i < characters; ++i) {
+        inputs.push_back(key(VK_RIGHT, 0x4D, true, true));
+        inputs.push_back(key(VK_RIGHT, 0x4D, false, true));
+    }
+    inputs.push_back(key(VK_LSHIFT, kLeftShiftScan, false));
+    return SendInput(static_cast<UINT>(inputs.size()), inputs.data(), sizeof(INPUT)) == inputs.size();
 }
 
 bool modifiersAreDown() {

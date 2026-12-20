@@ -21,7 +21,8 @@ bool isModifierKey(uint8_t vk) {
 
 bool Hotkey::isValid() const {
     if (isChord()) return modifiers.count() >= 2;
-    return !modifiers.empty() && vk != 0xFF && !isModifierKey(vk);
+    return (!modifiers.empty() || vk == 0x13 /* Pause */ || vk == 0x91 /* Scroll Lock */ ||
+            (vk >= 0x70 && vk <= 0x87) /* F1-F24 */) && vk != 0xFF && !isModifierKey(vk);
 }
 
 uint32_t encodeHotkey(const std::optional<Hotkey>& hotkey) {

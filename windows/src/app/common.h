@@ -10,6 +10,7 @@ namespace klats::app {
 enum class Action : WPARAM {
     Layout = 1,
     Case = 2,
+    LastWord = 3,
 };
 
 // Stamped on every key Klats sends (KEYBDINPUT::dwExtraInfo), so its own hook lets them through.
@@ -33,7 +34,9 @@ enum class HookStatus : WPARAM {
     ReinstalledAfterRemoval,  // Windows had dropped the hook without a word
 };
 
-inline std::wstring actionName(Action action) { return action == Action::Layout ? L"layout" : L"case"; }
+inline std::wstring actionName(Action action) {
+    return action == Action::Case ? L"case" : action == Action::LastWord ? L"last word" : L"layout";
+}
 
 // Milliseconds on a monotonic clock with a 1 ms resolution: GetTickCount64 moves in 15.6 ms steps,
 // which would turn a 25 ms wait into anything from 16 to 31 ms.

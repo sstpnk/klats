@@ -13,6 +13,10 @@ namespace synthetic {
 void copy(CopyKeys keys, HKL layout);
 // Shift+Insert, or Ctrl+V.
 void paste(CopyKeys keys, HKL layout);
+// Select the line prefix, then narrow it to a verified suffix, without tracking typed text.
+bool selectLinePrefix();
+bool shrinkSelection(size_t characters);
+void collapseSelection();
 
 // A press and release of the unassigned key 0xE8. Sent while Win or Alt is still down, it makes
 // Windows think another key was pressed with them, so releasing them opens neither Start nor the

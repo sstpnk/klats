@@ -274,7 +274,7 @@ void recordShortcut() {
     SendMessageW(GetDlgItem(dialog, 1003), BM_CLICK, 0, 0);  // IDC_LAYOUT_RESET
     Sleep(300);
     DWORD restored = layoutHotkey();
-    report(restored == 0xC00, "Settings: the reset button brings Win+Alt back", hex(restored));
+    report(restored == 0x113, "Settings: the reset button brings Shift+Pause back", hex(restored));
     PostMessageW(dialog, WM_COMMAND, IDCANCEL, 0);
     Sleep(300);
 }
@@ -307,20 +307,19 @@ int wmain(int argc, wchar_t** argv) {
     HKL russian = findLayout(0x0419);
     HKL english = findLayout(0x0409);
 
-    constexpr WORD win = VK_LWIN, alt = VK_LMENU, ctrl = VK_LCONTROL, z = 'Z';
-    const std::vector<Key> chord = {{win, true}, {alt, true}, {alt, false}, {win, false}};
-    const std::vector<Key> chordOtherOrder = {{alt, true}, {win, true}, {alt, false}, {win, false}};
-    const std::vector<Key> caseCombo = {{win, true}, {alt, true}, {z, true}, {z, false}, {alt, false}, {win, false}};
-    // Ctrl goes down where Klats sees it and up where it does not, as with Ctrl+Alt+Del.
-    const std::vector<Key> chordAfterLostCtrl = {{ctrl, true}, {ctrl, false, true}, {win, true}, {alt, true}, {alt, false}, {win, false}};
+    constexpr WORD shift = VK_LSHIFT, pause = VK_PAUSE, ctrl = VK_LCONTROL;
+    const std::vector<Key> chord = {{shift, true}, {pause, true}, {pause, false}, {shift, false}};
+    const std::vector<Key> chordOtherOrder = {{shift, true}, {pause, true}, {shift, false}, {pause, false}};
+    const std::vector<Key> caseCombo = {{shift, true}, {VK_SCROLL, true}, {VK_SCROLL, false}, {shift, false}};
+    const std::vector<Key> chordAfterLostCtrl = {{ctrl, true}, {ctrl, false, true}, {shift, true}, {pause, true}, {pause, false}, {shift, false}};
 
     const Scenario scenarios[] = {
         {"Notepad: ghbdtn vbh -> привет мир", L"notepad.exe", L"Edit", L"ghbdtn vbh", true, chord, L"привет мир", russian},
-        {"Notepad: руддщ цщкдв -> hello world (Alt first)", L"notepad.exe", L"Edit", L"руддщ цщкдв", true, chordOtherOrder, L"hello world", english},
+        {"Notepad: руддщ цщкдв -> hello world (Shift released first)", L"notepad.exe", L"Edit", L"руддщ цщкдв", true, chordOtherOrder, L"hello world", english},
         {"Notepad: case пРИВЕТ -> Привет", L"notepad.exe", L"Edit", L"пРИВЕТ", true, caseCombo, L"Привет", nullptr},
         {"Notepad: nothing selected, nothing changes", L"notepad.exe", L"Edit", L"ghbdtn", false, chord, L"ghbdtn", nullptr},
         {"WordPad: ghbdtn vbh -> привет мир", L"C:\\Program Files\\Windows NT\\Accessories\\wordpad.exe", L"RICHEDIT50W", L"ghbdtn vbh", true, chord, L"привет мир", russian},
-        {"Notepad: Ctrl released unseen, then Win+Alt", L"notepad.exe", L"Edit", L"ghbdtn vbh", true, chordAfterLostCtrl, L"привет мир", russian},
+        {"Notepad: Ctrl released unseen, then Shift+Pause", L"notepad.exe", L"Edit", L"ghbdtn vbh", true, chordAfterLostCtrl, L"привет мир", russian},
     };
     for (const Scenario& scenario : scenarios) run(scenario);
     recordShortcut();

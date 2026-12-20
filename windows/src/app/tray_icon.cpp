@@ -3,6 +3,7 @@
 #include <shellapi.h>
 #include <objidl.h>
 #include <gdiplus.h>
+#include <delayimp.h>
 
 #include <algorithm>
 #include <cwchar>
@@ -126,7 +127,16 @@ void TrayIcon::refresh(bool paused, const wchar_t* tooltip) {
     if (!owner_) return;
     wcsncpy_s(tooltip_, tooltip, _TRUNCATE);
     HICON previous = icon_;
-    icon_ = drawGlyph(trayIconSize(), glyphInk(paused));
+    // Keep the existing antialiased glyph, but release GDI+'s worker and codecs after drawing.
+    Gdiplus::GdiplusStartupInput startup;
+    ULONG_PTR token = 0;
+    icon_ = nullptr;
+    if (Gdiplus::GdiplusStartup(&token, &startup, nullptr) == Gdiplus::Ok) {
+        icon_ = drawGlyph(trayIconSize(), glyphInk(paused));
+        Gdiplus::GdiplusShutdown(token);
+    }
+    __FUnloadDelayLoadedDLL2("gdiplus.dll");
+    if (!icon_) icon_ = CopyIcon(LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1)));
     if (shown_ && push(NIM_MODIFY)) {
         // Updated in place.
     } else if (push(NIM_ADD)) {

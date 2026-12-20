@@ -1,4 +1,5 @@
 #include "settings_window.h"
+#include "core/number.h"
 
 #include "common.h"
 #include "hook_thread.h"
@@ -22,8 +23,7 @@ namespace {
 constexpr UINT_PTR kRecordingTimer = 1;
 constexpr UINT kRecordingTimeoutMs = 10000;
 
-const wchar_t* kRepositoryLink = L"https://github.com/belokoz/klats";
-const wchar_t* kDiktuyLink = L"https://diktuy.ru/?utm_source=klats&utm_medium=app&utm_campaign=settings";
+const wchar_t* kRepositoryLink = L"https://github.com/sstpnk/klats";
 
 SettingsWindow* g_window = nullptr;
 
@@ -81,7 +81,7 @@ void SettingsWindow::show() {
         g_window = this;
         window_ = CreateDialogParamW(instance_, MAKEINTRESOURCEW(IDD_SETTINGS), nullptr, dialogProc, 0);
         if (!window_) {
-            log::write(L"settings window could not be created, error " + std::to_wstring(GetLastError()));
+            log::write(L"settings window could not be created, error " + decimal(GetLastError()));
             return;
         }
     }
@@ -118,11 +118,12 @@ void SettingsWindow::initialize() {
     setText(dialog, IDC_HOTKEYS_HEADER, tr(L"Сочетания клавиш"));
     setText(dialog, IDC_LAYOUT_LABEL, tr(L"Сменить раскладку"));
     setText(dialog, IDC_CASE_LABEL, tr(L"Сменить регистр"));
+    setText(dialog, IDC_LAST_WORD_LABEL, tr(L"Сменить раскладку последнего слова"));
     setText(dialog, IDC_HOTKEYS_NOTE,
             tr(L"Нажмите на поле и введите новое сочетание. Сочетание из одних модификаторов срабатывает, когда вы "
                L"отпускаете клавиши. Esc отменяет запись, Backspace убирает сочетание совсем."));
     setText(dialog, IDC_HOTKEY_ERROR, L"");
-    for (int id : {IDC_LAYOUT_RESET, IDC_CASE_RESET}) setText(dialog, id, L"↺");
+    for (int id : {IDC_LAYOUT_RESET, IDC_CASE_RESET, IDC_LAST_WORD_RESET}) setText(dialog, id, L"↺");
     setText(dialog, IDC_LAYOUT_HEADER, tr(L"Раскладка"));
     setText(dialog, IDC_SWITCH_LAYOUT, tr(L"Переключать раскладку после конвертации"));
     setText(dialog, IDC_CASE_HEADER, tr(L"Регистр"));
@@ -134,12 +135,12 @@ void SettingsWindow::initialize() {
     setText(dialog, IDC_AUTOSTART, tr(L"Запускать при входе в Windows"));
     setText(dialog, IDC_AUTOSTART_NOTE, tr(L"Выключено в Диспетчере задач на вкладке «Автозагрузка»"));
     setText(dialog, IDC_CHECK_UPDATES, tr(L"Проверять обновления при запуске"));
-    setText(dialog, IDC_FOOTER_REPO, std::wstring(L"<a>Клац ") + KLATS_VERSION_WSTRING + L" · MIT · github.com/belokoz/klats</a>");
-    setText(dialog, IDC_FOOTER_DIKTUY, std::wstring(L"<a>") + tr(L"Диктуй: голос в текст") + L"</a>");
+    setText(dialog, IDC_FOOTER_REPO, std::wstring(L"<a>Клац ") + KLATS_VERSION_WSTRING + L" · MIT · github.com/sstpnk/klats</a>");
 
     Settings settings = settings_.snapshot();
     layout_.attach(GetDlgItem(dialog, IDC_LAYOUT_HOTKEY), tr(L"Сменить раскладку"), settings.layoutHotkey);
     case_.attach(GetDlgItem(dialog, IDC_CASE_HOTKEY), tr(L"Сменить регистр"), settings.caseHotkey);
+    lastWord_.attach(GetDlgItem(dialog, IDC_LAST_WORD_HOTKEY), tr(L"Сменить раскладку последнего слова"), settings.lastWordHotkey);
     CheckDlgButton(dialog, IDC_SWITCH_LAYOUT, settings.switchLayoutAfterConversion ? BST_CHECKED : BST_UNCHECKED);
     CheckRadioButton(dialog, IDC_CASE_INVERT, IDC_CASE_LOWER, settings.caseMode == CaseMode::Lowercase ? IDC_CASE_LOWER : IDC_CASE_INVERT);
     CheckDlgButton(dialog, IDC_CHECK_UPDATES, settings.checkForUpdates ? BST_CHECKED : BST_UNCHECKED);
@@ -152,6 +153,7 @@ void SettingsWindow::initialize() {
 void SettingsWindow::refreshResetButtons() {
     ShowWindow(GetDlgItem(window_, IDC_LAYOUT_RESET), layout_.value() == defaults::layoutHotkey ? SW_HIDE : SW_SHOW);
     ShowWindow(GetDlgItem(window_, IDC_CASE_RESET), case_.value() == defaults::caseHotkey ? SW_HIDE : SW_SHOW);
+    ShowWindow(GetDlgItem(window_, IDC_LAST_WORD_RESET), lastWord_.value() == defaults::lastWordHotkey ? SW_HIDE : SW_SHOW);
 }
 
 void SettingsWindow::loadLayouts() {
@@ -175,7 +177,7 @@ void SettingsWindow::loadLayouts() {
     setText(window_, IDC_PAIR_TEXT,
             paired ? layouts_[set.pair.first].name + L" ⇄ " + layouts_[set.pair.second].name : std::wstring(tr(L"Нужны две раскладки")));
     // Exactly two layouts: a line of text instead of two pickers, and the window gets shorter.
-    collapse(150, 18, {IDC_FIRST_LAYOUT, IDC_SECOND_LABEL, IDC_SECOND_LAYOUT});
+    collapse(174, 18, {IDC_FIRST_LAYOUT, IDC_SECOND_LABEL, IDC_SECOND_LAYOUT});
 }
 
 void SettingsWindow::collapse(int fromDialogUnitsY, int byDialogUnits, std::initializer_list<int> hidden) {
@@ -209,7 +211,7 @@ void SettingsWindow::refreshAutostart() {
 }
 
 std::optional<Hotkey>& SettingsWindow::stored(HotkeyRecorder& recorder, Settings& settings) {
-    return &recorder == &layout_ ? settings.layoutHotkey : settings.caseHotkey;
+    return &recorder == &layout_ ? settings.layoutHotkey : &recorder == &case_ ? settings.caseHotkey : settings.lastWordHotkey;
 }
 
 void SettingsWindow::startRecording(HotkeyRecorder& recorder) {
@@ -245,7 +247,9 @@ void SettingsWindow::recordKey(UINT vk, bool pressed, Modifiers held) {
         return;
     case HotkeyRecorder::Outcome::Candidate:
         stopRecording();
-        if (other(recorder).value() && candidate == *other(recorder).value()) {
+        if ((&recorder != &layout_ && layout_.value() == candidate) ||
+            (&recorder != &case_ && case_.value() == candidate) ||
+            (&recorder != &lastWord_ && lastWord_.value() == candidate)) {
             showError(tr(L"Уже назначено на другое действие"));
         } else if (isReserved(candidate)) {
             showError(tr(L"Занято системой. Выберите другое."));
@@ -262,7 +266,7 @@ void SettingsWindow::recordKey(UINT vk, bool pressed, Modifiers held) {
 void SettingsWindow::commit(HotkeyRecorder& recorder, std::optional<Hotkey> hotkey) {
     recorder.setValue(hotkey);
     settings_.update([&](Settings& settings) { stored(recorder, settings) = hotkey; });
-    log::write(std::wstring(&recorder == &layout_ ? L"layout" : L"case") + L" hotkey set to " +
+    log::write(std::wstring(&recorder == &layout_ ? L"layout" : &recorder == &case_ ? L"case" : L"last word") + L" hotkey set to " +
                (hotkey ? displayString(*hotkey) : std::wstring(L"none")));
     refreshResetButtons();
     if (hotkeysChanged_) hotkeysChanged_();
@@ -288,6 +292,7 @@ INT_PTR SettingsWindow::handle(UINT message, WPARAM wParam, LPARAM lParam) {
         auto* item = reinterpret_cast<const DRAWITEMSTRUCT*>(lParam);
         if (item->CtlID == IDC_LAYOUT_HOTKEY) layout_.draw(*item);
         else if (item->CtlID == IDC_CASE_HOTKEY) case_.draw(*item);
+        else if (item->CtlID == IDC_LAST_WORD_HOTKEY) lastWord_.draw(*item);
         else return FALSE;
         return TRUE;
     }
@@ -295,8 +300,10 @@ INT_PTR SettingsWindow::handle(UINT message, WPARAM wParam, LPARAM lParam) {
     case WM_COMMAND:
         switch (LOWORD(wParam)) {
         case IDC_LAYOUT_HOTKEY:
-        case IDC_CASE_HOTKEY: {
-            HotkeyRecorder& recorder = LOWORD(wParam) == IDC_LAYOUT_HOTKEY ? layout_ : case_;
+        case IDC_CASE_HOTKEY:
+        case IDC_LAST_WORD_HOTKEY: {
+            HotkeyRecorder& recorder = LOWORD(wParam) == IDC_LAYOUT_HOTKEY ? layout_ :
+                                      LOWORD(wParam) == IDC_CASE_HOTKEY ? case_ : lastWord_;
             if (HIWORD(wParam) == BN_CLICKED) {
                 if (recording_ == &recorder) stopRecording();
                 else startRecording(recorder);
@@ -312,6 +319,11 @@ INT_PTR SettingsWindow::handle(UINT message, WPARAM wParam, LPARAM lParam) {
             stopRecording();
             showError(L"");
             commit(case_, defaults::caseHotkey);
+            return TRUE;
+        case IDC_LAST_WORD_RESET:
+            stopRecording();
+            showError(L"");
+            commit(lastWord_, defaults::lastWordHotkey);
             return TRUE;
         case IDC_SWITCH_LAYOUT: {
             bool on = IsDlgButtonChecked(window_, IDC_SWITCH_LAYOUT) == BST_CHECKED;
@@ -359,8 +371,8 @@ INT_PTR SettingsWindow::handle(UINT message, WPARAM wParam, LPARAM lParam) {
         if (drawPlainLink(window_, lParam)) return FALSE;  // the link draws itself, with the plain font set
         auto* header = reinterpret_cast<const NMHDR*>(lParam);
         if ((header->code == NM_CLICK || header->code == NM_RETURN) &&
-            (header->idFrom == IDC_FOOTER_REPO || header->idFrom == IDC_FOOTER_DIKTUY)) {
-            openLink(header->idFrom == IDC_FOOTER_REPO ? kRepositoryLink : kDiktuyLink);
+            header->idFrom == IDC_FOOTER_REPO) {
+            openLink(kRepositoryLink);
             return TRUE;
         }
         return FALSE;
@@ -393,6 +405,8 @@ INT_PTR SettingsWindow::handle(UINT message, WPARAM wParam, LPARAM lParam) {
 
     case WM_DESTROY:
         stopRecording();
+        if (auto icon = reinterpret_cast<HICON>(SendMessageW(window_, WM_GETICON, ICON_BIG, 0))) DestroyIcon(icon);
+        if (auto icon = reinterpret_cast<HICON>(SendMessageW(window_, WM_GETICON, ICON_SMALL, 0))) DestroyIcon(icon);
         if (headerFont_) DeleteObject(headerFont_);
         headerFont_ = nullptr;
         window_ = nullptr;

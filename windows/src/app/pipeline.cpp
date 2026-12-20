@@ -1,4 +1,5 @@
 #include "pipeline.h"
+#include "core/number.h"
 
 #include "foreground.h"
 #include "hook_thread.h"
@@ -8,6 +9,7 @@
 
 #include "core/case_converter.h"
 #include "core/layout_converter.h"
+#include "core/last_word.h"
 #include "core/unicode.h"
 
 #include <timeapi.h>
@@ -29,6 +31,7 @@ constexpr DWORD kFinalRestoreWaitMs = 2000;    // how long the clipboard may sta
 constexpr DWORD kPasteLandingMs = 100;         // what a quitting Klats still gives the paste
 
 constexpr UINT_PTR kLateCopyTimer = 1;
+constexpr UINT_PTR kHeapIdleTimer = 2;
 
 const wchar_t* kWindowClass = L"KlatsPipeline";
 
@@ -85,7 +88,7 @@ struct Report {
         for (size_t i = 0; i < notes.size(); ++i) details += (i ? L", " : L" (") + notes[i];
         if (!notes.empty()) details += L")";
         log::write(action + L" via " + trigger + L" in " + program + L": " + outcome + details + L" [" +
-                   std::to_wstring(nowMs() - start) + L" ms]");
+                   decimal(nowMs() - start) + L" ms]");
     }
 };
 
@@ -122,6 +125,14 @@ void Pipeline::request(Action action, bool fromMenu) {
 
 LRESULT CALLBACK Pipeline::windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
     auto* self = reinterpret_cast<Pipeline*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+    if (self && message == WM_TIMER && wParam == kHeapIdleTimer) {
+        KillTimer(window, kHeapIdleTimer);
+        // This tray utility sleeps between short bursts. Return unused heap caches after the
+        // operation's buffers have been freed, instead of keeping a large committed heap at rest.
+        HEAP_OPTIMIZE_RESOURCES_INFORMATION info{HEAP_OPTIMIZE_RESOURCES_CURRENT_VERSION, 0};
+        HeapSetInformation(GetProcessHeap(), HeapOptimizeResources, &info, sizeof info);
+        return 0;
+    }
     if (self && (message == WM_CLIPBOARDUPDATE || (message == WM_TIMER && wParam == kLateCopyTimer))) {
         self->settleLateCopy();
         return 0;
@@ -150,6 +161,7 @@ DWORD WINAPI Pipeline::threadMain(void* parameter) {
         if (message.message == WM_KLATS_ACTION && message.hwnd == self->window_) {
             self->run(static_cast<Action>(message.wParam), message.lParam != 0, message.time);
             self->lastRunEnd_ = GetTickCount();
+            SetTimer(self->window_, kHeapIdleTimer, 500, nullptr);
             continue;
         }
         TranslateMessage(&message);
@@ -185,7 +197,7 @@ void Pipeline::settleLateCopy() {
     if (HWND window = GetClipboardOwner()) GetWindowThreadProcessId(window, &owner);
     if (owner != late.process || nowMs() - late.sentAt > kLateCopyMs || HookThread::lastTypedAt() > late.sentAt) return;
     WriteResult result = late.snapshot.restore(window_, sequence);
-    log::write(L"late copy in " + late.exe + L" after " + std::to_wstring(nowMs() - late.sentAt) + L" ms: user's clipboard " +
+    log::write(L"late copy in " + late.exe + L" after " + decimal(nowMs() - late.sentAt) + L" ms: user's clipboard " +
                (result == WriteResult::Written ? std::wstring(L"put back") : describe(result)));
 }
 
@@ -225,7 +237,7 @@ void Pipeline::run(Action action, bool fromMenu, DWORD postedAt) {
 
     // The layouts are settled before anything touches the clipboard.
     LayoutSet layouts;
-    if (action == Action::Layout) {
+    if (action != Action::Case) {
         layouts = readLayouts(settings.layoutPair);
         if (layouts.pair.problem == PairChoice::Problem::NeedTwo) {
             report.outcome = L"nothing done: two different keyboard layouts are needed";
@@ -248,7 +260,7 @@ void Pipeline::run(Action action, bool fromMenu, DWORD postedAt) {
             return;
         }
     }
-    report.notes.push_back(L"modifiers up after " + std::to_wstring(nowMs() - releaseStart) + L" ms");
+    report.notes.push_back(L"modifiers up after " + decimal(nowMs() - releaseStart) + L" ms");
 
     settleLateCopy();
     ClipboardSnapshot::Failure failure;
@@ -257,20 +269,40 @@ void Pipeline::run(Action action, bool fromMenu, DWORD postedAt) {
         report.outcome = std::wstring(L"nothing done: ") + describe(failure);
         return;
     }
-    report.notes.push_back(L"clipboard snapshot " + std::to_wstring(snapshot->byteCount()) + L" bytes in " +
-                           std::to_wstring(snapshot->formatCount()) + L" formats" +
-                           (snapshot->skippedCount() ? L", " + std::to_wstring(snapshot->skippedCount()) + L" skipped" : L""));
+    report.notes.push_back(L"clipboard snapshot " + decimal(snapshot->byteCount()) + L" bytes in " +
+                           decimal(snapshot->formatCount()) + L" formats" +
+                           (snapshot->skippedCount() ? L", " + decimal(snapshot->skippedCount()) + L" skipped" : L""));
     // Puts the user's clipboard back, but never over anything copied after `expected`.
     auto restore = [&](std::optional<DWORD> expected, DWORD waitMs = 500) {
         WriteResult result = snapshot->restore(window_, expected, waitMs);
         if (result != WriteResult::Written) report.notes.push_back(std::wstring(L"user's clipboard ") + describe(result));
     };
 
+    const ULONGLONG inputBefore = HookThread::lastTypedAt();
+    struct SelectionGuard {
+        const Foreground& foreground;
+        bool active;
+        ULONGLONG inputBefore;
+        size_t characters = std::wstring::npos;
+        ~SelectionGuard() {
+            if (!active || !focusUnchanged(foreground) || HookThread::lastTypedAt() != inputBefore) return;
+            if (characters != std::wstring::npos && characters <= 4096) synthetic::shrinkSelection(characters);
+            else synthetic::collapseSelection();
+        }
+    } selection{foreground, false, inputBefore};
+
     if (!focusUnchanged(foreground)) {
         report.outcome = L"the focus moved before the copy";
         return;
     }
     DWORD sequenceBefore = GetClipboardSequenceNumber();
+    if (action == Action::LastWord) {
+        selection.active = true;
+        if (!synthetic::selectLinePrefix()) {
+            report.outcome = L"could not select the line prefix";
+            return;
+        }
+    }
     synthetic::copy(keys, foreground.layout);
     ULONGLONG copyStart = nowMs();
     while (GetClipboardSequenceNumber() == sequenceBefore) {
@@ -283,7 +315,7 @@ void Pipeline::run(Action action, bool fromMenu, DWORD postedAt) {
         return;
     }
     ULONGLONG copyLatency = nowMs() - copyStart;
-    report.notes.push_back(L"copy answered in " + std::to_wstring(copyLatency) + L" ms");
+    report.notes.push_back(L"copy answered in " + decimal(copyLatency) + L" ms");
 
     auto copied = readCopiedText(window_, cancel_, foreground.layout);
     if (!copied) {
@@ -306,8 +338,53 @@ void Pipeline::run(Action action, bool fromMenu, DWORD postedAt) {
         report.outcome = L"nothing selected: the editor copied the whole line";
         return;
     }
+    if (action == Action::LastWord) {
+        selection.characters = unicode::graphemeCount(copied->text);
+        size_t start = lastWordStart(copied->text);
+        if (start == std::wstring::npos || copied->columnCopy || lineBreaks(copied->text) != 0) {
+            restore(copied->sequence);
+            report.outcome = L"nothing done: no last word on the current line";
+            return;
+        }
+        std::wstring suffix = copied->text.substr(start);
+        if (!focusUnchanged(foreground) || HookThread::lastTypedAt() != inputBefore ||
+            GetClipboardSequenceNumber() != copied->sequence) {
+            restore(copied->sequence);
+            report.outcome = L"nothing done: input changed before selecting the word";
+            return;
+        }
+        if (!synthetic::shrinkSelection(unicode::graphemeCount(std::wstring_view(copied->text).substr(0, start)))) {
+            restore(copied->sequence);
+            report.outcome = L"nothing done: the word is too long or navigation failed";
+            return;
+        }
+        selection.characters = unicode::graphemeCount(suffix);
+        DWORD beforeWordCopy = GetClipboardSequenceNumber();
+        synthetic::copy(keys, foreground.layout);
+        ULONGLONG wordCopyStart = nowMs();
+        while (GetClipboardSequenceNumber() == beforeWordCopy) {
+            bool timedOut = nowMs() - wordCopyStart >= kCopyMs;
+            if (timedOut || !pumpingWait(5, cancel_)) {
+                watchLateCopy({std::move(*snapshot), beforeWordCopy, foreground.process, foreground.exe, wordCopyStart});
+                report.outcome = L"the program did not copy the last word";
+                return;
+            }
+        }
+        auto word = readCopiedText(window_, cancel_, foreground.layout);
+        // Editors disagree about arrow movement across complex Unicode. Verify the exact text
+        // before any replacement; unsupported navigation must never overwrite adjacent text.
+        if (!word || word->text != suffix || word->lineCopy || word->columnCopy ||
+            !focusUnchanged(foreground) || HookThread::lastTypedAt() != inputBefore) {
+            report.notes.push_back(L"word selection expected " + decimal(suffix.size()) + L" units, copied " +
+                                   decimal(word ? word->text.size() : 0));
+            restore(word ? std::optional<DWORD>(word->sequence) : std::nullopt);
+            report.outcome = L"nothing done: last-word selection could not be verified";
+            return;
+        }
+        copied = std::move(word);
+    }
     const std::wstring& text = copied->text;
-    report.notes.push_back(std::to_wstring(unicode::graphemeCount(text)) + L" characters" + (copied->columnCopy ? L" in a column" : L""));
+    report.notes.push_back(decimal(unicode::graphemeCount(text)) + L" characters" + (copied->columnCopy ? L" in a column" : L""));
 
     std::wstring converted;
     const KeyboardLayout* targetLayout = nullptr;
@@ -369,7 +446,7 @@ void Pipeline::run(Action action, bool fromMenu, DWORD postedAt) {
     if (!readers.empty()) {
         std::wstring names;
         for (const auto& name : readers) names += (names.empty() ? L"" : L", ") + (name.empty() ? L"unknown" : name);
-        report.notes.push_back(L"waited " + std::to_wstring(nowMs() - quietStart) + L" ms for clipboard readers (" + names + L")");
+        report.notes.push_back(L"waited " + decimal(nowMs() - quietStart) + L" ms for clipboard readers (" + names + L")");
     }
     // The last look before the keys go, with nothing in between: the focus may have moved during
     // the write and the wait, and a quitting Klats puts the clipboard back instead of pasting.
@@ -383,9 +460,18 @@ void Pipeline::run(Action action, bool fromMenu, DWORD postedAt) {
         report.outcome = L"the focus moved before the paste";
         return;
     }
+    if (action == Action::LastWord && HookThread::lastTypedAt() != inputBefore) {
+        restore(sequenceAfterWrite);
+        report.outcome = L"nothing done: input changed before the paste";
+        return;
+    }
     synthetic::paste(keys, foreground.layout);
+    selection.active = false;
 
     if (targetLayout && settings.switchLayoutAfterConversion) {
+        // A posted layout change can overtake queued keyboard input. Let the paste chord land
+        // before asking the editor to change its keyboard state.
+        pumpingWait(30, cancel_);
         if (sameLayout(GetKeyboardLayout(foreground.thread), targetLayout->hkl)) {
             report.notes.push_back(L"layout already " + targetLayout->id);
         } else {

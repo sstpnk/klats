@@ -10,6 +10,7 @@ TEST("Сочетание: сохраняется и читается без по
     const Hotkey hotkeys[] = {
         klats::defaults::layoutHotkey,
         klats::defaults::caseHotkey,
+        klats::defaults::lastWordHotkey,
         Hotkey{0x20 /* Space */, {Modifier::Ctrl}},
         Hotkey{0, {Modifier::Ctrl, Modifier::Shift, Modifier::Alt, Modifier::Win}},
     };
@@ -21,14 +22,18 @@ TEST("Сочетание: сохраняется и читается без по
 }
 
 TEST("Сочетание: без клавиши — это сочетание из одних модификаторов") {
-    CHECK(klats::defaults::layoutHotkey.isChord());
+    CHECK((Hotkey{0, {Modifier::Win, Modifier::Alt}}.isChord()));
+    CHECK(!klats::defaults::layoutHotkey.isChord());
     CHECK(!klats::defaults::caseHotkey.isChord());
 }
 
-TEST("Сочетание: по умолчанию Win+Alt и Win+Alt+Z") {
-    CHECK(klats::defaults::layoutHotkey.modifiers == (Modifiers{Modifier::Win, Modifier::Alt}));
-    CHECK_EQ(klats::defaults::caseHotkey.vk, 0x5A);
-    CHECK(klats::defaults::caseHotkey.modifiers == (Modifiers{Modifier::Alt, Modifier::Win}));
+TEST("Сочетание: по умолчанию Shift+Pause, Shift+Scroll Lock и Pause") {
+    CHECK(klats::defaults::layoutHotkey.modifiers == (Modifiers{Modifier::Shift}));
+    CHECK_EQ(klats::defaults::layoutHotkey.vk, 0x13);
+    CHECK_EQ(klats::defaults::caseHotkey.vk, 0x91);
+    CHECK_EQ(klats::defaults::lastWordHotkey.vk, 0x13);
+    CHECK(klats::defaults::lastWordHotkey.modifiers.empty());
+    CHECK(klats::defaults::caseHotkey.modifiers == (Modifiers{Modifier::Shift}));
 }
 
 TEST("Сочетание: убранное хранится нулём и не путается с «не задано»") {
@@ -58,5 +63,8 @@ TEST("Сочетание: что годится, а что нет") {
     CHECK(!(Hotkey{0, {Modifier::Alt}}.isValid()));
     CHECK((Hotkey{0x5A, {Modifier::Ctrl}}.isValid()));
     CHECK(!(Hotkey{0x5A, {}}.isValid()));
+    CHECK((Hotkey{0x13, {}}.isValid()));
+    CHECK((Hotkey{0x91, {}}.isValid()));
+    CHECK((Hotkey{0x7B /* F12 */, {}}.isValid()));
     CHECK(!(Hotkey{0xA4 /* left Alt */, {Modifier::Ctrl}}.isValid()));
 }
