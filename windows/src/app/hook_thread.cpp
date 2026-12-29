@@ -35,6 +35,13 @@ struct ChordBinding {
     ChordDetector detector;
 };
 
+struct PendingCombo {
+    Action action;
+    Modifiers modifiers;
+    HWND top;
+    HWND focus;
+};
+
 // Lives on the hook thread and is touched by nothing else, so the callbacks need no locks.
 struct HookState {
     HWND actionTarget = nullptr;
@@ -49,6 +56,7 @@ struct HookState {
     std::bitset<256> swallowed;  // keys whose press Klats swallowed: their repeats and release go too
     std::array<double, 256> lastPress{};  // when each key last went down or repeated
     Modifiers modifiers;         // the set the chord detectors last saw
+    std::optional<PendingCombo> pending;
     LARGE_INTEGER frequency{};
 };
 
@@ -108,22 +116,42 @@ void fire(Action action, Modifiers modifiers) {
     PostMessageW(g_state->actionTarget, WM_KLATS_ACTION, static_cast<WPARAM>(action), 0);
 }
 
+void cancelPending() {
+    HookState& s = *g_state;
+    if (!s.pending) return;
+    s.pending.reset();
+    if (s.chords.empty() || s.modifiers.empty()) PostThreadMessageW(GetCurrentThreadId(), kMouseHook, 0, 0);
+}
+
 void otherInput() {
+    cancelPending();
     for (auto& chord : g_state->chords) chord.detector.otherInput();
 }
 
 void trackModifiers(Modifiers now) {
     HookState& s = *g_state;
-    bool wasEmpty = s.modifiers.empty();
+    bool watched = s.pending.has_value() || (!s.chords.empty() && !s.modifiers.empty());
     s.modifiers = now;
-    // Clicks and scrolling cancel a chord, so the mouse is watched while any modifier is down,
-    // and only then: a permanent mouse hook would cost time on every mouse move.
-    if (!s.chords.empty() && wasEmpty != now.empty()) PostThreadMessageW(GetCurrentThreadId(), kMouseHook, now.empty() ? 0 : 1, 0);
+    // Clicks and scrolling cancel pending shortcuts. Watch the mouse only while a combo or
+    // modifier chord is pending, rather than charging every mouse move for a permanent hook.
+    bool watch = s.pending.has_value() || (!s.chords.empty() && !now.empty());
+    if (watched != watch) PostThreadMessageW(GetCurrentThreadId(), kMouseHook, watch ? 1 : 0, 0);
 }
 
 void modifiersChanged(Modifiers now) {
     HookState& s = *g_state;
     trackModifiers(now);
+    if (s.pending) {
+        if (!now.isSubsetOf(s.pending->modifiers)) {
+            cancelPending();
+        } else if (now.empty()) {
+            auto pending = *s.pending;
+            cancelPending();
+            GUITHREADINFO gui{sizeof gui};
+            if (!s.paused && GetForegroundWindow() == pending.top && GetGUIThreadInfo(0, &gui) &&
+                gui.hwndFocus == pending.focus && !mouseButtonDown()) fire(pending.action, pending.modifiers);
+        }
+    }
     double time = seconds();
     for (auto& chord : s.chords) {
         if (!chord.detector.flagsChanged(now, time) || s.paused) continue;
@@ -137,6 +165,7 @@ void modifiersChanged(Modifiers now) {
 // count as other input: the chord has to be pressed again from the start.
 void restartChords() {
     HookState& s = *g_state;
+    cancelPending();
     Modifiers held = heldModifiers();
     trackModifiers(held);
     double time = seconds();
@@ -237,7 +266,20 @@ bool keyEvent(const KBDLLHOOKSTRUCT& event) {
         if (s.paused || binding.hotkey.vk != vk || binding.hotkey.modifiers != s.modifiers) continue;
         // Swallow the press, its repeats and its release, even if the modifiers go up first.
         s.swallowed[vk] = true;
-        if (!repeat) fire(binding.action, binding.hotkey.modifiers);
+        if (!repeat) {
+            if (binding.hotkey.modifiers.empty()) {
+                fire(binding.action, binding.hotkey.modifiers);
+            } else {
+                // Copy/paste must wait for physical modifiers to be released. Keep the action
+                // here rather than letting the pipeline time out while the user holds Shift.
+                GUITHREADINFO gui{sizeof gui};
+                HWND top = GetForegroundWindow();
+                if (top && GetGUIThreadInfo(0, &gui) && gui.hwndFocus) {
+                    s.pending = PendingCombo{binding.action, binding.hotkey.modifiers, top, gui.hwndFocus};
+                    PostThreadMessageW(GetCurrentThreadId(), kMouseHook, 1, 0);
+                }
+            }
+        }
         return true;
     }
     g_lastTyped.store(nowMs(), std::memory_order_relaxed);
@@ -277,6 +319,7 @@ void setMouseHook(HookState& s, bool on) {
 }
 
 void resetState(HookState& s) {
+    cancelPending();
     s.down.reset();
     s.swallowed.reset();
     s.modifiers = {};
@@ -291,6 +334,7 @@ void CALLBACK desktopSwitched(HWINEVENTHOOK, DWORD, HWND, LONG, LONG, DWORD, DWO
 }
 
 void applyBindings(HookState& s, const std::vector<Binding>& bindings) {
+    cancelPending();
     s.combos.clear();
     s.chords.clear();
     for (const Binding& binding : bindings) {
@@ -393,6 +437,7 @@ DWORD WINAPI HookThread::threadMain(void* parameter) {
             break;
         }
         case kPaused:
+            cancelPending();
             state.paused = message.wParam != 0;
             break;
         case kRecorder:

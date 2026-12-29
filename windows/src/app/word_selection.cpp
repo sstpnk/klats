@@ -177,43 +177,54 @@ struct WordSelection::State {
         automation->put_ConnectionTimeout(250);
         automation->put_TransactionTimeout(250);
         automation->put_AutoSetFocus(FALSE);
-        ComPtr<IUIAutomationElement> element;
         ComPtr<IUIAutomationTreeWalker> walker;
         failure = L"focused editor unavailable through UI Automation";
-        if (FAILED(automation->GetFocusedElement(&element)) || !element || FAILED(automation->get_RawViewWalker(&walker))) return false;
-        focusedElement = element;
+        if (FAILED(automation->get_RawViewWalker(&walker))) return false;
         failure = L"the editor has no accessible caret text pattern";
         ULONGLONG discoveryStart = nowMs();
-        for (int depth = 0; element && depth < 32 && nowMs() - discoveryStart < 1000; ++depth) {
-            BOOL password = TRUE;
-            // Chromium can expose its focused editor from a renderer process rather than the
-            // process owning the HWND. Focus is checked again before selecting and pasting.
-            if (FAILED(element->get_CurrentIsPassword(&password)) || password) return false;
-            ComPtr<IUIAutomationTextPattern2> text2;
-            if (SUCCEEDED(element->GetCurrentPatternAs(UIA_TextPattern2Id, IID_PPV_ARGS(&text2))) && text2) {
-                BOOL active = FALSE;
-                if (SUCCEEDED(text2->GetCaretRange(&active, &caret)) && active && caret) {
-                    text2.As(&pattern);
-                    break;
+        do {
+            if (!focusUnchanged(foreground) || HookThread::lastTypedAt() != inputBefore) return false;
+            ComPtr<IUIAutomationElement> element;
+            if (SUCCEEDED(automation->GetFocusedElement(&element)) && element) {
+                focusedElement = element;
+                for (int depth = 0; element && depth < 32 && nowMs() - discoveryStart < 1000; ++depth) {
+                    BOOL password = TRUE;
+                    // Chromium can expose its focused editor from a renderer process rather than
+                    // the process owning the HWND. Never search past a password field.
+                    if (FAILED(element->get_CurrentIsPassword(&password))) break;
+                    if (password) return false;
+                    ComPtr<IUIAutomationTextPattern2> text2;
+                    if (SUCCEEDED(element->GetCurrentPatternAs(UIA_TextPattern2Id, IID_PPV_ARGS(&text2))) && text2) {
+                        BOOL active = FALSE;
+                        if (SUCCEEDED(text2->GetCaretRange(&active, &caret)) && active && caret) {
+                            text2.As(&pattern);
+                            break;
+                        }
+                    }
+                    ComPtr<IUIAutomationTextPattern> text1;
+                    if (SUCCEEDED(element->GetCurrentPatternAs(UIA_TextPatternId, IID_PPV_ARGS(&text1))) && text1) {
+                        ComPtr<IUIAutomationTextRangeArray> ranges;
+                        int length = 0, distance = 1;
+                        if (SUCCEEDED(text1->GetSelection(&ranges)) && ranges && SUCCEEDED(ranges->get_Length(&length)) && length == 1 &&
+                            SUCCEEDED(ranges->GetElement(0, &caret)) && caret &&
+                            SUCCEEDED(caret->CompareEndpoints(TextPatternRangeEndpoint_Start, caret.Get(), TextPatternRangeEndpoint_End, &distance)) &&
+                            distance == 0) {
+                            pattern = text1;
+                            break;
+                        }
+                    }
+                    caret.Reset();
+                    ComPtr<IUIAutomationElement> parent;
+                    if (FAILED(walker->GetParentElement(element.Get(), &parent))) break;
+                    element = parent;
                 }
             }
-            ComPtr<IUIAutomationTextPattern> text1;
-            if (SUCCEEDED(element->GetCurrentPatternAs(UIA_TextPatternId, IID_PPV_ARGS(&text1))) && text1) {
-                ComPtr<IUIAutomationTextRangeArray> ranges;
-                int length = 0, distance = 1;
-                if (SUCCEEDED(text1->GetSelection(&ranges)) && ranges && SUCCEEDED(ranges->get_Length(&length)) && length == 1 &&
-                    SUCCEEDED(ranges->GetElement(0, &caret)) && caret &&
-                    SUCCEEDED(caret->CompareEndpoints(TextPatternRangeEndpoint_Start, caret.Get(), TextPatternRangeEndpoint_End, &distance)) &&
-                    distance == 0) {
-                    pattern = text1;
-                    break;
-                }
-            }
-            caret.Reset();
-            ComPtr<IUIAutomationElement> parent;
-            if (FAILED(walker->GetParentElement(element.Get(), &parent))) return false;
-            element = parent;
-        }
+            if (pattern && caret) break;
+            // Browsers build their accessibility tree lazily after the first client query.
+            // Retry only discovery, without selecting, copying or replaying a conversion.
+            if (nowMs() - discoveryStart >= 1000) break;
+            pumpingWait(50, nullptr);
+        } while (nowMs() - discoveryStart < 1000);
         if (!pattern || !caret) return false;
         failure = L"could not read text before the accessible caret";
         ComPtr<IUIAutomationTextRange> prefix;

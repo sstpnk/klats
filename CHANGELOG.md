@@ -4,6 +4,8 @@
 
 Updated portable build:
 
+- Modified shortcuts run after their modifiers are released, avoiding the former 600 ms timeout. Other input or a different focused field cancels the pending action.
+- Last-word discovery briefly retries while a browser's accessibility tree becomes ready. Clipboard snapshots allow one second for delayed formats, with the same 64 MiB limit.
 - Last-word conversion reads caret context through native editor APIs or UI Automation. It selects only the word and trailing whitespace, without flashing the entire line.
 - Fixed last-word conversion in long, soft-wrapped browser-editor sentences; added isolated Chromium textarea/contenteditable regression.
 - Edit/RichEdit and Notepad++/Scintilla use exact editor positions; no keyboard navigation is needed to find the word.

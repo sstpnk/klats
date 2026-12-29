@@ -21,6 +21,7 @@ int failures = 0;
 bool baseline = false;
 bool benchmark = false;
 UINT markerFormat;
+UINT delayedFormat;
 bool watchSelection = false;
 DWORD largestSelection = 0;
 HWND browserFixture = nullptr;
@@ -44,6 +45,8 @@ struct Scenario {
     bool shift;
     HKL layout;
     size_t caret = std::wstring::npos;
+    DWORD holdShiftMs = 0;
+    bool releaseShiftFirst = false;
 };
 
 LRESULT CALLBACK editProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
@@ -84,7 +87,7 @@ INPUT key(WORD vk, bool down) {
     return input;
 }
 
-void tap(WORD vk, bool shift = false) {
+void tap(WORD vk, bool shift = false, DWORD holdShiftMs = 0, bool releaseShiftFirst = false) {
     std::vector<INPUT> inputs;
     if (baseline) {
         inputs.push_back(key(VK_LWIN, true));
@@ -98,8 +101,15 @@ void tap(WORD vk, bool shift = false) {
     } else {
         if (shift) inputs.push_back(key(VK_LSHIFT, true));
         inputs.push_back(key(vk, true));
-        inputs.push_back(key(vk, false));
-        if (shift) inputs.push_back(key(VK_LSHIFT, false));
+        if (shift && holdShiftMs) {
+            if (!releaseShiftFirst) inputs.push_back(key(vk, false));
+            report(SendInput(static_cast<UINT>(inputs.size()), inputs.data(), sizeof(INPUT)) == inputs.size(), "held hotkey press accepted");
+            inputs.clear();
+            pump(holdShiftMs);
+        }
+        if (shift && releaseShiftFirst) inputs.push_back(key(VK_LSHIFT, false));
+        if (!holdShiftMs || releaseShiftFirst) inputs.push_back(key(vk, false));
+        if (shift && !releaseShiftFirst) inputs.push_back(key(VK_LSHIFT, false));
     }
     report(SendInput(static_cast<UINT>(inputs.size()), inputs.data(), sizeof(INPUT)) == inputs.size(), "SendInput accepted");
 }
@@ -137,13 +147,7 @@ void memory(const char* stage) {
     if (process) CloseHandle(process);
 }
 
-void run(const Scenario& s, const char* label) {
-    if (!GetPropW(edit, L"KlatsOriginalProc")) {
-        auto original = reinterpret_cast<WNDPROC>(SetWindowLongPtrW(edit, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(editProc)));
-        SetPropW(edit, L"KlatsOriginalProc", reinterpret_cast<HANDLE>(original));
-    }
-    SetWindowTextW(edit, s.input);
-    ActivateKeyboardLayout(s.layout, 0);
+void focusEditor() {
     for (int attempt = 0; attempt < 3; ++attempt) {
         DWORD foregroundThread = GetWindowThreadProcessId(GetForegroundWindow(), nullptr);
         DWORD ownThread = GetCurrentThreadId();
@@ -156,6 +160,16 @@ void run(const Scenario& s, const char* label) {
         pump(100);
         if (GetForegroundWindow() == top && GetFocus() == edit) break;
     }
+}
+
+void run(const Scenario& s, const char* label) {
+    if (!GetPropW(edit, L"KlatsOriginalProc")) {
+        auto original = reinterpret_cast<WNDPROC>(SetWindowLongPtrW(edit, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(editProc)));
+        SetPropW(edit, L"KlatsOriginalProc", reinterpret_cast<HANDLE>(original));
+    }
+    SetWindowTextW(edit, s.input);
+    ActivateKeyboardLayout(s.layout, 0);
+    focusEditor();
     size_t caret = s.caret == std::wstring::npos ? wcslen(s.input) : s.caret;
     SendMessageW(edit, EM_SETSEL, s.selected ? 0 : caret, s.selected ? -1 : static_cast<LPARAM>(caret));
     pump(150);
@@ -164,7 +178,7 @@ void run(const Scenario& s, const char* label) {
     if (!focused) return;
     watchSelection = !baseline && !s.selected && s.key == VK_PAUSE && !s.shift;
     largestSelection = 0;
-    tap(s.key, s.shift);
+    tap(s.key, s.shift, s.holdShiftMs, s.releaseShiftFirst);
     for (int i = 0; i < 30; ++i) {
         pump(100);
         if (text() == s.expected && i >= 4) break;
@@ -198,6 +212,14 @@ void run(const Scenario& s, const char* label) {
 }
 
 LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
+    if (message == WM_RENDERFORMAT && delayedFormat && wParam == delayedFormat) {
+        Sleep(450);
+        HGLOBAL data = GlobalAlloc(GMEM_MOVEABLE, sizeof(DWORD));
+        *static_cast<DWORD*>(GlobalLock(data)) = 0x11223344;
+        GlobalUnlock(data);
+        SetClipboardData(delayedFormat, data);
+        return 0;
+    }
     if (message == WM_CLOSE) return 0;
     return DefWindowProcW(window, message, wParam, lParam);
 }
@@ -263,7 +285,14 @@ void settings() {
 void snapshotLimit() {
     constexpr SIZE_T size = 33 * 1024 * 1024;
     bool published = false;
-    if (OpenClipboard(top)) {
+    // Clipboard observers may briefly open it after the preceding restoration.
+    ULONGLONG until = GetTickCount64() + 500;
+    bool opened = false;
+    do {
+        opened = OpenClipboard(top) != FALSE;
+        if (!opened) pump(5);
+    } while (!opened && GetTickCount64() < until);
+    if (opened) {
         EmptyClipboard();
         for (auto name : {L"KlatsSmokeLargeA", L"KlatsSmokeLargeB"}) {
             HGLOBAL bytes = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, size);
@@ -280,6 +309,61 @@ void snapshotLimit() {
     report(!snapshot && failure == klats::app::ClipboardSnapshot::Failure::TooLarge,
            "aggregate clipboard snapshot is capped at 64 MiB");
     report(GetClipboardSequenceNumber() == sequence, "oversized clipboard rejection leaves source unchanged");
+}
+
+void delayedSnapshot() {
+    delayedFormat = RegisterClipboardFormatW(L"KlatsSmokeDelayed");
+    if (!OpenClipboard(top)) { report(false, "delayed clipboard fixture opened"); return; }
+    EmptyClipboard();
+    SetClipboardData(delayedFormat, nullptr);
+    HGLOBAL data = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, sizeof(DWORD));
+    SetClipboardData(markerFormat, data);
+    CloseClipboard();
+    klats::app::ClipboardSnapshot::Failure failure;
+    auto snapshot = klats::app::ClipboardSnapshot::take(top, nullptr, &failure);
+    report(snapshot && snapshot->formatCount() == 2, "clipboard snapshot tolerates 450 ms delayed rendering");
+    if (snapshot) {
+        snapshot->restore(top, std::nullopt);
+        if (OpenClipboard(top)) {
+            auto* value = static_cast<DWORD*>(GlobalLock(GetClipboardData(delayedFormat)));
+            report(value && *value == 0x11223344, "delayed clipboard data survives restoration");
+            if (value) GlobalUnlock(GetClipboardData(delayedFormat));
+            CloseClipboard();
+        } else report(false, "restored delayed clipboard opened");
+    }
+    delayedFormat = 0;
+}
+
+void pendingCancellation(HKL english) {
+    HWND other = CreateWindowW(L"Edit", L"ghbdtn", WS_CHILD | WS_VISIBLE, 10, 255, 400, 20, top, nullptr, GetModuleHandleW(nullptr), nullptr);
+    for (bool changeFocus : {false, true}) {
+        SetWindowTextW(edit, L"ghbdtn");
+        ActivateKeyboardLayout(english, 0);
+        focusEditor();
+        SendMessageW(edit, EM_SETSEL, 0, -1);
+        pump(150);
+        bool focused = GetForegroundWindow() == top && GetFocus() == edit;
+        report(focused, "pending-hotkey fixture has focus");
+        if (!focused) break;
+        INPUT down[] = {key(VK_LSHIFT, true), key(VK_PAUSE, true), key(VK_PAUSE, false)};
+        SendInput(3, down, sizeof(INPUT));
+        pump(100);
+        if (changeFocus) {
+            SetFocus(other);
+            SendMessageW(other, EM_SETSEL, 0, -1);
+        } else {
+            INPUT arrow[] = {key(VK_LEFT, true), key(VK_LEFT, false)};
+            SendInput(2, arrow, sizeof(INPUT));
+        }
+        auto release = key(VK_LSHIFT, false);
+        SendInput(1, &release, sizeof(INPUT));
+        pump(1000);
+        report(text() == L"ghbdtn", changeFocus ? "pending shortcut cancels when focus moves" : "pending shortcut cancels after other keyboard input");
+        wchar_t value[32]{};
+        GetWindowTextW(other, value, 32);
+        report(std::wstring_view(value) == L"ghbdtn", "pending shortcut never converts the new field");
+    }
+    DestroyWindow(other);
 }
 
 struct NotepadFixture { DWORD process; HWND window = nullptr, editor = nullptr; };
@@ -524,6 +608,9 @@ int wmain(int argc, wchar_t** argv) {
             run({L"строка\r\nтест ,kjr  ", L"строка\r\nтест блок  ", false, VK_PAUSE, false, english}, "Pause leaves preceding lines unchanged");
             run({L"ghbdtn   ", L"привет   ", false, VK_PAUSE, false, russian}, "Pause also works with RU active");
             run({L"тест ,kjr   хвост", L"тест блок   хвост", false, VK_PAUSE, false, english, 12}, "Pause respects a caret inside the sentence");
+            run({L"ghbdtn", L"привет", true, VK_PAUSE, true, english, std::wstring::npos, 900}, "selection layout survives Shift held beyond 600 ms");
+            run({L"Тест", L"тЕСТ", true, VK_SCROLL, true, russian, std::wstring::npos, 1400}, "selection case survives a slow Shift release");
+            run({L"ghbdtn", L"привет", true, VK_PAUSE, true, english, std::wstring::npos, 900, true}, "selection layout works when Shift is released before Pause");
             std::wstring longInput;
             for (int i = 0; i < 160; ++i) longInput += L"предыдущее слово ";
             std::wstring longExpected = longInput + L"блок   ";
@@ -548,8 +635,10 @@ int wmain(int argc, wchar_t** argv) {
     }
     }
     if (!benchmark && !baseline) {
+        pendingCancellation(english);
         secondPortableInstance();
         notepadPlusPlus(english);
+        delayedSnapshot();
         snapshotLimit();
     }
     clipboard->restore(top, std::nullopt);

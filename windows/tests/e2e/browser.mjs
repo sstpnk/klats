@@ -98,6 +98,8 @@ try {
   for(let i=0;i<100 && !await cdp.evaluate("document.readyState==='complete' && !!document.getElementById('rich')");i++) await sleep(50);
   const longPrefix = 'предыдущее слово '.repeat(160);
   const cases = [
+    // Run a real conversion before any empty-field queries can warm up accessibility.
+    {name:'initial word',input:'тест ,kjr',expected:'тест блок',word:4},
     {name:'empty field',input:'',expected:'',word:0},
     {name:'whitespace field',input:'   ',expected:'   ',word:0},
     {name:'short word',input:'тест ,kjr',expected:'тест блок',word:4},

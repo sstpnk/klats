@@ -18,6 +18,8 @@ All three shortcuts can be reassigned, disabled and reset in settings. Existing 
 
 Mixed selection `тест ,kjr ` becomes `ntcn блок ` with either input layout active. Characters from each alphabet swap independently; shared punctuation follows its word.
 
+Shortcuts containing Shift, Ctrl, Alt or Win run after the modifiers are released, even when held for more than a second. Other input, a mouse click or a different focused field cancels the pending action.
+
 Pause changes only the last whitespace-delimited word on the current line, keeping trailing spaces/tabs and the preceding text. No manual selection or keystroke history is needed. It reads the caret context through editor APIs, selects only the word and its trailing whitespace, then verifies the copied selection before replacing it. The entire line is never selected; soft wrapping no longer limits the search. It does not search across newlines.
 
 ## Settings and updates

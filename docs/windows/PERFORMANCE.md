@@ -8,9 +8,19 @@ The old Shift+Home approach briefly selected a whole line and failed to narrow i
 
 UI Automation is initialized only for editors that need it. Its client/range objects are released after the operation. Native editor conversions retain the lightweight path; browser accessibility can load additional Windows components, so the initial 0.1.2s table must not be interpreted as a RAM guarantee for this new path. Browser-provider calls have short connection/transaction timeouts, and unsupported or changed ranges cancel safely.
 
-The updated 0.1.2s EXE is **399,360 bytes**. After the 20-case Chromium regression and 1.5 seconds of idle time, its process used **21.70 MiB working set** and **4.25 MiB private committed memory**. This is one observation with update checks disabled, including both ASCII and Cyrillic conversions through UI Automation; it is not the same workload as the historical native-control comparison below. Chrome's own memory is excluded.
+The first caret-based 0.1.2s EXE was **399,360 bytes**. After the 20-case Chromium regression and 1.5 seconds of idle time, its process used **21.70 MiB working set** and **4.25 MiB private committed memory**. This is one historical observation with update checks disabled, including both ASCII and Cyrillic conversions through UI Automation; it is not the same workload as the native-control comparison below. Chrome's own memory is excluded.
 
 The regression checks the maximum selection size during conversion, including long soft-wrapped text and a caret in the middle of a sentence. Chromium textarea and contenteditable cases run in a separate local profile, without the user's browser data. An optional Notepad++ check uses its own process, settings directory and disposable file.
+
+## Reliability follow-up, still 0.1.2s
+
+The current EXE is **399,872 bytes**. Local logs identified repeated selection-conversion cancellations when Shift stayed down longer than the pipeline's 600 ms limit. Modified shortcuts now wait on the hook thread until their modifiers are released, then post one action. Other keyboard input, mouse clicks/scrolling, a different focused native field, pause, reconfiguration or a desktop reset cancel the pending action. The mouse hook exists only while a shortcut needs it.
+
+Accessibility discovery now retries at 50 ms intervals within its existing one-second search budget to allow a browser's initially unavailable caret provider to become ready. Only read-only discovery is retried; selection/copy/paste are not replayed. A changed native focus or new typing cancels the search, and the final accessibility range and logical focus are still verified before replacement.
+
+Clipboard snapshots allow one second instead of 300 ms for delayed formats. The 64 MiB aggregate limit and conditional clipboard restoration are unchanged. Desktop regression includes 900–1400 ms Shift holds, both key-release orders, pending-action cancellation and 450 ms delayed clipboard rendering. These fixes preserve the native implementation and existing optimization choices.
+
+After the final 22-case Chromium run and 1.5 seconds idle, the current Klats process used **21.69 MiB working set** and **4.34 MiB private committed memory**, with update checks disabled. As above, this is a single local observation and excludes Chrome's process memory.
 
 ## Decision
 

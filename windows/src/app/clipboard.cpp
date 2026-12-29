@@ -15,7 +15,7 @@ namespace {
 
 constexpr size_t kMaxFormatBytes = 64 * 1024 * 1024;
 constexpr size_t kMaxSnapshotBytes = 64 * 1024 * 1024;
-constexpr ULONGLONG kSnapshotBudgetMs = 300;
+constexpr ULONGLONG kSnapshotBudgetMs = 1000;
 constexpr DWORD kOpenBudgetMs = 500;
 // About 0.1 s of conversion. Larger selections are left alone: they would take seconds with nothing
 // on the screen, while the user goes on working in the same window.
