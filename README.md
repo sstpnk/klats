@@ -2,7 +2,7 @@
 
 # Клац для Windows
 
-Клац исправляет раскладку и регистр выделенного текста, а также раскладку последнего слова без ручного выделения. Это Windows-форк на C++20 / Win32: один portable EXE, без установки, словарей и записи истории набора. Текст никуда не отправляется.
+Клац исправляет раскладку и регистр выделенного текста, а также раскладку последнего слова без ручного выделения. Это Windows-форк оригинала [belokoz/klats](https://github.com/belokoz/klats) на C++20 / Win32: один portable EXE, без установки, словарей и записи истории набора. Текст никуда не отправляется.
 
 [Скачать EXE 0.1.2s](https://github.com/sstpnk/klats/releases/download/windows-v0.1.2s/Klats-0.1.2s-windows-x64.exe) · [Релиз и SHA-256](https://github.com/sstpnk/klats/releases/tag/windows-v0.1.2s) · [English](README.en.md)
 
